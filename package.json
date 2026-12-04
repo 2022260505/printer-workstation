@@ -7,7 +7,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.mjs && node --check preload.cjs && node --check ui/app.mjs && node --check ui/camera.mjs && node --check ui/demo.mjs && node --check ui/icons.mjs"
+    "check": "node --check main.mjs && node --check preload.cjs && node --check ui/app.mjs && node --check ui/camera.mjs && node --check ui/demo.mjs && node --check ui/icons.mjs && node --check ui/assistant.mjs"
   },
   "devDependencies": {
     "electron": "44.9.1"

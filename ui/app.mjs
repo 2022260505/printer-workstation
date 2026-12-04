@@ -1,11 +1,13 @@
 import { currentJob, history, accounts, roles } from './demo.mjs';
 import { openPrinterCamera } from './camera.mjs';
+import { isAssistantAvailable, sendAssistantMessage } from './assistant.mjs';
 import { icon } from './icons.mjs';
 
 const titles = { overview: '运行总览', history: '任务历史', identity: '用户状态', admin: '管理中心' };
 const statusLabels = { completed: '已完成', cancelled: '已取消' };
 const filters = { all: '全部任务', completed: '已完成', cancelled: '已取消' };
-const state = { page: 'overview', filter: 'all', account: null, camera: { state: 'loading' } };
+const newChat = () => ({ messages: [], draft: '', pending: false, feedback: '' });
+const state = { page: 'overview', filter: 'all', account: null, camera: { state: 'loading' }, chat: newChat() };
 const content = document.querySelector('#content');
 const dialog = document.querySelector('#dialog');
 const dialogContent = document.querySelector('#dialog-content');
@@ -34,8 +36,8 @@ function cardHeader(title, action = '') {
 }
 
 function cameraCard() {
-  return `<section class="camera-card">
-    ${cardHeader('实时画面', '<span id="camera-status"></span>')}
+  return `<section class="card camera-card">
+    ${cardHeader('打印机实时画面', '<div class="camera-meta"><span class="camera-source">PRINTER-01</span><span id="camera-status"></span></div>')}
     <div class="camera-frame" id="camera-frame"></div>
   </section>`;
 }
@@ -57,7 +59,7 @@ function renderCamera() {
 
 function currentJobCard() {
   const job = currentJob;
-  return `<section class="job-card">
+  return `<section class="card job-card">
     ${cardHeader('当前任务', badge('打印中', 'green'))}
     <div class="job-name"><strong>${job.name}</strong><span>${job.id} <i>·</i> ${job.material}</span></div>
     <div class="progress-label"><span>打印进度</span><strong>${job.progress}<small>%</small></strong></div>
@@ -75,23 +77,71 @@ function userCard(showDetails = false) {
   </section>`;
 }
 
-function taskTable(jobs) {
+function taskTable(jobs, { compact = false } = {}) {
   if (!jobs.length) return '<p class="empty-list">当前筛选条件下没有任务。</p>';
   return `<div class="table-wrap"><table aria-label="打印任务">
-    <thead><tr><th scope="col">任务名称</th><th scope="col">使用人</th><th scope="col">结束时间</th><th scope="col">用时</th><th scope="col">状态</th></tr></thead>
+    <thead><tr><th scope="col">任务名称</th>${compact ? '' : '<th scope="col">使用人</th>'}<th scope="col">结束时间</th>
+      ${compact ? '' : '<th scope="col">用时</th>'}<th scope="col">状态</th></tr></thead>
     <tbody>${jobs.map((job) => `<tr><td><button type="button" class="task-link" data-job="${job.id}">${job.name}<small>${job.id}</small></button></td>
-      <td>${job.user}</td><td>${job.time}</td><td>${job.duration}</td><td>${badge(statusLabels[job.status], job.status === 'completed' ? 'green' : 'amber')}</td></tr>`).join('')}</tbody>
+      ${compact ? '' : `<td>${job.user}</td>`}<td>${job.time}</td>${compact ? '' : `<td>${job.duration}</td>`}
+      <td>${badge(statusLabels[job.status], job.status === 'completed' ? 'green' : 'amber')}</td></tr>`).join('')}</tbody>
   </table></div>`;
 }
 
+function chatCard() {
+  return `<section class="card chat-card">
+    ${cardHeader('AI 助手', isAssistantAvailable() ? '' : badge('未接入'))}
+    <div class="chat-log" id="chat-log" role="log" aria-label="AI 对话" tabindex="0"></div>
+    <p class="chat-feedback" id="chat-feedback" role="status"></p>
+    <form class="chat-form" id="chat-form">
+      <label class="visually-hidden" for="chat-input">发给 AI 助手的消息</label>
+      <textarea id="chat-input" maxlength="4000" rows="2" placeholder="输入消息…"></textarea>
+      <button class="button primary" type="submit" id="chat-send">发送</button>
+    </form>
+  </section>`;
+}
+
+function syncChatComposer() {
+  const input = document.querySelector('#chat-input');
+  if (!input) return;
+
+  const { chat } = state;
+  const send = document.querySelector('#chat-send');
+  input.readOnly = chat.pending;
+  send.textContent = chat.pending ? '发送中' : '发送';
+  send.disabled = !chat.draft.trim() || chat.pending;
+
+  const feedback = document.querySelector('#chat-feedback');
+  if (feedback.textContent !== chat.feedback) feedback.textContent = chat.feedback;
+}
+
+function renderChat() {
+  const log = document.querySelector('#chat-log');
+  if (!log) return;
+
+  const { chat } = state;
+  const messages = chat.messages.map(({ role, content }) => {
+    const message = document.createElement('p');
+    message.className = `chat-message ${role}`;
+    const sender = document.createElement('span');
+    sender.className = 'visually-hidden';
+    sender.textContent = role === 'assistant' ? 'AI 助手：' : '你：';
+    message.append(sender, content);
+    return message;
+  });
+  log.replaceChildren(...messages);
+  log.scrollTop = log.scrollHeight;
+  document.querySelector('#chat-input').value = chat.draft;
+  syncChatComposer();
+}
+
 function overviewPage() {
-  return `<section class="card printer-panel" aria-labelledby="printer-title">
-    <header class="printer-head"><h2 id="printer-title">3D 打印机</h2><span>PRINTER-01</span></header>
-    <div class="dashboard">${cameraCard()}${currentJobCard()}</div>
-  </section>
+  return `<div class="dashboard overview-upper">${cameraCard()}
+    <div class="overview-current">${currentJobCard()}${userCard(true)}</div>
+  </div>
   <div class="dashboard overview-lower"><section class="card history-card">
     ${cardHeader('最近任务', button('查看全部', { page: 'history', glyph: 'arrow' }))}
-    ${taskTable(history.slice(0, 3))}</section>${userCard(true)}</div>`;
+    ${taskTable(history.slice(0, 3), { compact: true })}</section>${chatCard()}</div>`;
 }
 
 function historyPage() {
@@ -148,6 +198,7 @@ function renderPage() {
   });
   content.innerHTML = pages[page]();
   renderCamera();
+  renderChat();
 }
 
 function go(page) {
@@ -182,12 +233,56 @@ function showJob(job) {
 }
 
 function setAccount(account) {
+  if (state.account !== account) state.chat = newChat();
   state.account = account;
   if (dialog.open) dialog.close();
   renderPage();
   content.focus({ preventScroll: true });
   announcement.textContent = account ? `当前身份已切换为${account.name}` : '已退出当前身份';
 }
+
+content.addEventListener('input', (event) => {
+  if (event.target.id !== 'chat-input') return;
+  state.chat.draft = event.target.value;
+  state.chat.feedback = '';
+  syncChatComposer();
+});
+
+content.addEventListener('keydown', (event) => {
+  if (event.target.id === 'chat-input' && event.key === 'Enter' && !event.shiftKey &&
+      !event.isComposing && event.keyCode !== 229) {
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  }
+});
+
+content.addEventListener('submit', async (event) => {
+  if (event.target.id !== 'chat-form') return;
+  event.preventDefault();
+  const { chat } = state;
+  const text = chat.draft.trim();
+  if (!text || chat.pending) return;
+
+  const message = { role: 'user', content: text };
+  chat.pending = true;
+  chat.feedback = '';
+  syncChatComposer();
+
+  try {
+    const reply = await sendAssistantMessage([...chat.messages, message]);
+    if (reply === null) {
+      chat.feedback = 'AI 尚未接入，草稿已保留。';
+    } else {
+      chat.messages.push(message, { role: 'assistant', content: reply });
+      chat.draft = '';
+    }
+  } catch {
+    chat.feedback = '发送失败，可以重试。';
+  } finally {
+    chat.pending = false;
+    if (state.chat === chat) renderChat();
+  }
+});
 
 document.addEventListener('click', (event) => {
   const target = event.target.closest('button');
