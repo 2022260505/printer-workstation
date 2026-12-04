@@ -60,12 +60,16 @@ Studio 模式通过 Windows 可访问性接口读取已打开的 Bambu Studio �
 - 入参：无。返回当前 Electron 应用的软件版本，例如 `0.1.0`。
 - 主进程校验调用页为本应用入口。
 
-## AI 对话
+## 工作站助手与拓竹咨询
 
-- 渲染层适配器位于 `ui/assistant.mjs`，签名为 `sendAssistantMessage(messages): Promise<string | null>`。
-- `messages` 按时间顺序传入本轮会话，末条是待发送的用户消息。每条格式为 `{ role: 'user' | 'assistant', content: string }`。用户输入上限为 4000 字符。
-- 待对接的 Electron 桥接方法为 `window.workstation.sendAssistantMessage(messages): Promise<string>`。提供方返回一条非空的纯文本回复，错误通过 Promise 拒绝返回。AI 服务和 IPC 通道待确定。
-- 当前桥接方法未实现，适配器返回 `null`。未接入或请求失败时界面保留草稿。切换左侧页面保留本轮对话，切换身份或关闭应用清空对话。
+- `window.workstation.sendAssistantMessage(messages)` 调用 `workstation:send-assistant-message`，返回 `{ reply, notice? }` 或 `{ error }`。最多九条消息，每条格式为 `{ role: 'user' | 'assistant', content: string }`，内容上限为 4000 字符，末条必须是用户消息。
+- 工作站助手在主进程读取打印状态和本人风险档案。需要厂商咨询时，通过仅监听回环地址的 A2A 1.0 `SendMessage` 向代查会话提交由技术主题生成的问题。模型配置和 Agent Card 地址见 README。
+- `openBambuRobot('direct')` 打开官网直聊，`hideBambuRobot()` 收起弹窗。`onBambuRobotVisibility(callback)` 返回当前会话标识 `direct`、`consult` 或 `null`。两种会话使用独立的 in-memory Electron 分区，切换身份时关闭并重建。
+
+## 本机设置与软件更新
+
+- `getSettings()` 与 `saveSettings({ base, model, apiKey?, removeKey? })` 返回 API 地址、模型和密钥是否已保存。已保存的密钥只在 Electron 主进程解密和使用。配置加密写入用户数据目录下的 `assistant-settings.bin`，安装器和 OTA 保留该目录。
+- `getUpdate()` 返回当前更新状态。`checkUpdate()` 核对 GitHub 正式 Release 的签名清单。`installUpdate()` 下载并校验完整安装包。界面用 `onUpdate(callback)` 更新状态和下载进度。
 
 ## 用户、风险与任务归属
 

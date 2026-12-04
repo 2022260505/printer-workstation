@@ -2,6 +2,14 @@
 
 运行在 3D 打印机旁的 Windows 电脑上。当前版本提供运行总览、任务历史、用户状态和管理中心。页面采用左侧导航与圆角卡片布局。
 
+## Windows 安装与设置
+
+从 [GitHub Releases](https://github.com/2022260505/printer-workstation/releases/latest) 下载 `Lab-Manager-Setup-<版本>-x64.exe`，双击安装后从开始菜单打开 **Lab Manager**。
+
+左上角版本号旁的齿轮打开设置。填写兼容 OpenAI `/chat/completions` 的 API 地址和模型名称，有鉴权时填写密钥。回环地址可使用 HTTP，远程地址使用 HTTPS。保存后立即应用到首页助手。更新和重装沿用当前 Windows 账户的 `%APPDATA%\Lab Manager`，其中 API 设置、打印机连接和用户档案均由系统加密保存。密钥字段留空会保留同一 API 地址的旧密钥。
+
+安装版启动时及运行期间每 15 分钟检查一次正式 Release。发现更新时齿轮显示提示，进入设置可下载整个安装包。应用验证 Ed25519 签名、大小及 SHA-256 后才启动安装并重新打开。
+
 ## 本地启动
 
 在项目目录执行：
@@ -12,6 +20,21 @@ npm.cmd start
 ```
 
 执行 `npm.cmd run check` 检查 JavaScript 语法，执行 `npm.cmd test` 验证风险流程。
+
+## 发布 Windows 版本
+
+更新 `package.json` 与锁文件的正式版本号，提交并推送源码，再在持有发布签名密钥的电脑上执行以下命令。此处以 `0.1.7` 为例。
+
+```powershell
+npm.cmd ci
+npm.cmd run check
+npm.cmd test
+npm.cmd run dist:win
+npm.cmd run sign:release -- dist/Lab-Manager-Setup-0.1.7-x64.exe
+gh release create v0.1.7 dist/Lab-Manager-Setup-0.1.7-x64.exe dist/lab-manager-update.json --repo 2022260505/printer-workstation --title 'Lab Manager v0.1.7' --generate-notes
+```
+
+签名时使用发布电脑上保存的私钥，默认位置为 `%LOCALAPPDATA%\LabManagerRelease\ed25519.pem`，也可通过 `LAB_MANAGER_SIGNING_KEY` 指定路径。请保管原私钥并离线备份。客户端只内置公钥，后续 Release 继续使用同一私钥签名。Release 上传完整 EXE 和签名后的 JSON 即可。
 
 运行总览显示实时画面、打印机状态和当前任务。未配置设备时，显示打印机「未配置」和摄像头「未接入」。个人打印记录需要登录后查看。
 
@@ -38,18 +61,30 @@ $env:WORKSTATION_RISK_LLM_MODEL = '<已加载的本地模型>'
 npm.cmd start
 ```
 
-## 拓竹官网聊天
+## 工作站助手与拓竹官网聊天
 
-在运行总览的「AI 助手」卡片点击「打开拓竹官网聊天」。首次使用时，在右侧官网页面阅读并确认提示，然后就可以从工作站的输入框提问。工作站会把问题发到官网，并将识别到的新文本回复填回聊天框。
+首页「工作站助手」可以读取当前打印机状态、任务进度、温度和个人风险记录。需要核对官方校准、耗材、固件或故障流程时，助手会通过本机 A2A 向拓竹客服发送由技术主题生成的问题，并在首页整理回复。首次咨询如果弹出官网提示，确认后在首页重发即可。
 
-工作站默认在本机启动供 Chatbox 使用的 A2A 服务。如果还需要让其他本机 Agent 调用，可以在启动前设置一个至少 24 字符的随机令牌：
+右下角「拓竹客服」会打开官网的小窗，可直接与 Bambu Robot 对话。官网直聊与首页代查分别使用各自的网页会话，登录或退出工作站时重置。
+
+首页助手可使用兼容 `/chat/completions` 的本机模型服务：
+
+```powershell
+$env:WORKSTATION_ASSISTANT_LLM_URL = 'http://127.0.0.1:11434/v1'
+$env:WORKSTATION_ASSISTANT_LLM_MODEL = '<已加载的本地模型>'
+npm.cmd start
+```
+
+未单独设置时，首页助手也可使用已配置的风险模型。没有可用模型时，基础查询和固定主题咨询仍可通过规则运行，官网回复会摘录到首页。
+
+工作站默认在本机启动供首页助手调用拓竹的 A2A 服务。如果还需要让其他本机 Agent 调用，可以在启动前设置一个至少 24 字符的随机令牌：
 
 ```powershell
 $env:WORKSTATION_A2A_TOKEN = Read-Host '本机 A2A 令牌' -MaskInput
 npm.cmd start
 ```
 
-Agent Card 地址为 `http://127.0.0.1:7342/.well-known/agent-card.json`，可用 `WORKSTATION_A2A_PORT` 更改端口。客户端使用 A2A 1.0 JSON-RPC 的 `SendMessage` 和 Bearer 鉴权。Chatbox 与持令牌的本机客户端共用同一个官网聊天会话，每次处理一条文本问题。
+Agent Card 地址为 `http://127.0.0.1:7342/.well-known/agent-card.json`，可用 `WORKSTATION_A2A_PORT` 更改端口。客户端使用 A2A 1.0 JSON-RPC 的 `SendMessage` 和 Bearer 鉴权。持令牌的本机客户端和首页助手共用代查会话，每次处理一条文本问题。
 
 ## 打印机管理
 

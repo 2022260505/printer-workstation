@@ -1,0 +1,16 @@
+{
+  "appId": "io.github.labmanager.workstation",
+  "productName": "Lab Manager",
+  "files": ["main.mjs", "preload.cjs", "release-channel.json", "backend/**/*", "ui/**/*"],
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "signAndEditExecutable": false,
+    "artifactName": "Lab-Manager-Setup-${version}-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "deleteAppDataOnUninstall": false,
+    "differentialPackage": false
+  }
+}

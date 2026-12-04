@@ -13,6 +13,8 @@ const paths = {
   chevron: '<path d="m9 6 6 6-6 6"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  chat: '<path d="M4 5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-9l-6 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path d="M8 11h8"/>',
+  settings: '<path d="m10 3-.6 2.2-2 .9-2-.9-2 3.5 1.7 1.5v2.5l-1.7 1.5 2 3.5 2-.9 2 .9L10 20h4l.6-2.3 2-.9 2 .9 2-3.5-1.7-1.5v-2.5l1.7-1.5-2-3.5-2 .9-2-.9L14 3z"/><circle cx="12" cy="11.5" r="3"/>',
 };
 
 export function icon(name) {

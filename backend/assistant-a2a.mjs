@@ -42,7 +42,7 @@ export async function startAssistantA2A({ ask, port = 0, token = randomBytes(32)
     if (request.method === 'GET' && request.url === cardPath) {
       respond(response, 200, {
         name: 'Lab Manager Bambu Robot Bridge',
-        description: 'Local Lab Manager bridge to the Bambu Robot support website. Uses the workstation’s shared browser session.',
+        description: 'Local Lab Manager bridge to the Bambu Robot support website. Uses the workstation consultation session.',
         version: '1.0.0',
         supportedInterfaces: [{ url: new URL(rpcPath, address).href, protocolBinding: 'JSONRPC', protocolVersion: '1.0' }],
         capabilities: {},

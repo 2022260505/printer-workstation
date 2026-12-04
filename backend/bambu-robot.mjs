@@ -41,17 +41,18 @@ function inspectPage(action, text) {
   return false;
 }
 
-export function createBambuRobot(window, onVisibility) {
+export function createBambuRobot(window, partition, onVisibility) {
   let view;
   let opening;
   let visible = false;
   let pending = false;
 
   function resize() {
-    if (!visible || !view || window.isDestroyed()) return;
+    if (!view || window.isDestroyed()) return;
     const [width, height] = window.getContentSize();
-    const panelWidth = Math.min(480, Math.floor(width * 0.55));
-    view.setBounds({ x: width - panelWidth, y: 58, width: panelWidth, height: Math.max(0, height - 58) });
+    const panelWidth = Math.min(440, width - 32);
+    const panelHeight = Math.min(620, height - 96);
+    view.setBounds({ x: width - panelWidth - 16, y: height - panelHeight - 76 + 44, width: panelWidth, height: panelHeight - 44 });
   }
 
   function show() {
@@ -64,19 +65,20 @@ export function createBambuRobot(window, onVisibility) {
 
   function hide() {
     if (!visible) return;
-    window.contentView.removeChildView(view);
+    if (!window.isDestroyed()) window.contentView.removeChildView(view);
     visible = false;
     onVisibility(false);
   }
 
-  async function open() {
+  async function open(reveal = true) {
     if (!view) {
       view = new WebContentsView({
         webPreferences: {
-          partition: 'bambu-robot',
+          partition,
           contextIsolation: true,
           sandbox: true,
           nodeIntegration: false,
+          backgroundThrottling: false,
         },
       });
       const { webContents } = view;
@@ -94,8 +96,9 @@ export function createBambuRobot(window, onVisibility) {
       webContents.on('will-redirect', restrictNavigation);
       webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       webContents.session.setPermissionCheckHandler(() => false);
+      resize();
     }
-    show();
+    if (reveal) show();
     const { webContents } = view;
     if (!opening && !isRobotPage(webContents.getURL() || 'about:blank')) {
       opening = webContents.loadURL(robotURL).finally(() => { opening = undefined; });
@@ -118,9 +121,16 @@ export function createBambuRobot(window, onVisibility) {
     pending = true;
     let submitted = false;
     try {
-      await open();
-      const before = await inspect();
-      if (!before.ready) throw new Error('请在右侧官网页面确认提示，等输入框可用后再发送。');
+      await open(false);
+      let before = await inspect();
+      for (let attempt = 0; !before.ready && !before.busy && attempt < 5; attempt++) {
+        await delay(300);
+        before = await inspect();
+      }
+      if (!before.ready) {
+        show();
+        throw new Error('请在拓竹弹窗确认官网提示，待输入框可用后重新发送。');
+      }
       if (before.draft) throw new Error('官网输入框已有草稿，请在右侧处理后重试。');
       if (!await inspect('fill', text)) throw new Error('官网输入框暂时无法填写，请检查右侧页面。');
       if (!await inspect('send', text)) throw new Error('官网发送按钮暂不可用，请在右侧检查已填写的问题。');
@@ -143,7 +153,7 @@ export function createBambuRobot(window, onVisibility) {
       }
       throw new Error('官网回复超时。');
     } catch (error) {
-      if (submitted) throw new Error('问题已发到官网，但未能确认完整回复。请先检查右侧聊天记录。');
+      if (submitted) throw new Error('问题已发到官网，但未能确认完整回复。');
       if (typeof error.message === 'string' && /[\u4e00-\u9fff]/.test(error.message)) throw error;
       throw new Error('无法打开或读取拓竹官网，请检查右侧页面及网络连接。');
     } finally {
@@ -152,8 +162,11 @@ export function createBambuRobot(window, onVisibility) {
   }
 
   window.on('resize', resize);
-  window.on('closed', () => {
+  function dispose() {
+    window.off('resize', resize);
+    hide();
     if (view && !view.webContents.isDestroyed()) view.webContents.close();
-  });
-  return { open, hide, ask };
+    view = undefined;
+  }
+  return { open, hide, ask, dispose };
 }

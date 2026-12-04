@@ -21,17 +21,30 @@ svg { display: block; flex: none; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 
 .shell { display: grid; grid-template-columns: clamp(178px, 19vw, 252px) minmax(0, 1fr); height: 100vh; }
-.bambu-robot-open .shell { width: calc(100% - min(480px, 55vw)); grid-template-columns: minmax(0, 1fr); }
-.bambu-robot-open .sidebar { display: none; }
-.bambu-robot-open .dashboard { grid-template-columns: minmax(0, 1fr); }
-.bambu-robot-panel { position: fixed; inset: 0 0 0 auto; width: min(480px, 55vw); background: var(--surface); }
-.bambu-robot-panel header { display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 14px; }
+.bambu-robot-launcher { position: fixed; right: 16px; bottom: 16px; z-index: 6; min-height: 44px; padding: 8px 15px; border-radius: 999px; box-shadow: 0 3px 16px #0006; }
+.bambu-robot-panel { position: fixed; right: 16px; bottom: 76px; z-index: 5; width: min(440px, calc(100% - 32px)); height: min(620px, calc(100% - 96px)); background: var(--surface); box-shadow: 0 6px 24px #0009; }
+.bambu-robot-panel header { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px; border: 1px solid var(--line); }
+.bambu-robot-feedback { position: fixed; right: 16px; bottom: 64px; z-index: 7; padding: 8px 12px; border-radius: 8px; background: var(--surface); color: #e1b888; }
 .sidebar { display: flex; flex-direction: column; min-width: 0; padding: 0 12px 14px; border-right: 1px solid #2c2c2c; }
 .brand, .station { display: flex; align-items: center; gap: 10px; }
 .brand { min-height: 65px; margin: 0 7px 15px; }
 .brand img { display: block; flex: none; }
-.brand strong { white-space: nowrap; font-size: 17px; letter-spacing: -.025em; }
-.version { margin-left: auto; color: var(--muted); font-size: 11px; }
+.brand strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; letter-spacing: -.025em; }
+.brand-tools { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.version { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.icon-button.settings-launcher { position: relative; width: 27px; height: 27px; border-color: transparent; background: transparent; }
+.settings-launcher svg { width: 16px; height: 16px; }
+.settings-launcher[data-update]::after { position: absolute; top: 3px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); content: ""; }
+.settings-dialog { padding: 0 16px 16px; }
+.settings-section { display: grid; gap: 9px; padding: 12px 0; }
+.settings-section + .settings-section { border-top: 1px solid var(--line); }
+.settings-section h3 { margin: 0; font-size: 14px; }
+.settings-section label { display: grid; gap: 4px; }
+.settings-section label.settings-checkbox { display: flex; gap: 8px; align-items: center; }
+.settings-section input:not([type="checkbox"]) { min-height: 35px; width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
+.settings-note { color: var(--muted); font-size: 12px; }
+.settings-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.settings-section progress { width: 100%; }
 .nav-section { margin-bottom: 20px; }
 .nav-section p { margin: 0 10px 7px; color: var(--muted); font-size: 12px; }
 nav { display: grid; gap: 4px; }
@@ -134,7 +147,7 @@ tr:hover td { background: #282828; }
 .chat-log:focus-visible { outline-offset: -2px; }
 .chat-message { max-width: min(90%, 50ch); padding: 6px 9px; border-radius: 8px; background: var(--raised); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-message.user { align-self: flex-end; background: var(--blue-bg); color: #edf3ff; }
-.chat-feedback { padding: 0 15px 7px; color: #e1b888; font-size: 12px; }
+.chat-feedback { padding: 0 15px 7px; color: #e1b888; font-size: 12px; white-space: pre-wrap; }
 .chat-feedback:empty { padding: 0; }
 .chat-form { display: flex; align-items: flex-end; gap: 9px; padding: 0 14px 14px; }
 .chat-log:not(:empty) + .chat-feedback { margin-top: 9px; }

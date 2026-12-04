@@ -2,6 +2,7 @@ import { assessmentForm, loginForm, preflightForm, riskHistory, roleLabels, stud
 import { openPrinterCamera } from './camera.mjs';
 import { mountPrinterManagement, printerManagementPage } from './printers.mjs';
 import { isAssistantAvailable, sendAssistantMessage } from './assistant.mjs';
+import { mountSettings } from './settings.mjs';
 import { icon } from './icons.mjs';
 
 const titles = { overview: '运行总览', history: '任务历史', identity: '用户状态', printers: '打印机管理', admin: '管理中心' };
@@ -161,12 +162,12 @@ function userCard(showDetails = false) {
 
 function chatCard() {
   return `<section class="card chat-card">
-    ${cardHeader('AI 助手', isAssistantAvailable() ? button('打开拓竹官网聊天', { action: 'open-bambu-robot' }) : badge('未接入'))}
+    ${cardHeader('工作站助手', isAssistantAvailable() ? '' : badge('未接入'))}
     <div class="chat-log" id="chat-log" role="log" aria-label="AI 对话" tabindex="0"></div>
     <p class="chat-feedback" id="chat-feedback" role="status"></p>
     <form class="chat-form" id="chat-form">
       <label class="visually-hidden" for="chat-input">发给 AI 助手的消息</label>
-      <textarea id="chat-input" maxlength="4000" rows="2" placeholder="向拓竹官方客服提问…"></textarea>
+      <textarea id="chat-input" maxlength="4000" rows="2" placeholder="问打印进度、风险检查或设备问题…"></textarea>
       <button class="button primary" type="submit" id="chat-send">发送</button>
     </form>
   </section>`;
@@ -179,7 +180,7 @@ function syncChatComposer() {
   const { chat } = state;
   const send = document.querySelector('#chat-send');
   input.readOnly = chat.pending;
-  send.textContent = chat.pending ? '发送中' : '发送';
+  send.textContent = chat.pending ? '处理中' : '发送';
   send.disabled = !chat.draft.trim() || chat.pending;
 
   const feedback = document.querySelector('#chat-feedback');
@@ -275,6 +276,7 @@ function go(page) {
 }
 
 function showDialog(title, body) {
+  void globalThis.workstation?.hideBambuRobot();
   dialogContent.innerHTML = `<header class="dialog-head"><h2 id="dialog-title">${title}</h2>
     <button type="button" class="icon-button" data-action="close" aria-label="关闭">${icon('close')}</button></header>${body}`;
   dialog.showModal();
@@ -416,15 +418,17 @@ content.addEventListener('submit', async (event) => {
   syncChatComposer();
 
   try {
-    const reply = await sendAssistantMessage(text);
-    if (reply === null) {
+    const answer = await sendAssistantMessage([...chat.messages.slice(-8), message]);
+    if (answer === null) {
       chat.feedback = 'AI 尚未接入，草稿已保留。';
+    } else if (answer.notice) {
+      chat.feedback = `${answer.reply}\n${answer.notice}`;
     } else {
-      chat.messages.push(message, { role: 'assistant', content: reply });
+      chat.messages.push(message, { role: 'assistant', content: answer.reply });
       chat.draft = '';
     }
   } catch (error) {
-    chat.feedback = error.message === 'Empty assistant response' ? '官网返回了空回复，请检查右侧聊天。' : error.message;
+    chat.feedback = error.message === 'Empty assistant response' ? '助手没有返回内容，草稿已保留。' : error.message;
   } finally {
     chat.pending = false;
     if (state.chat === chat) renderChat();
@@ -438,14 +442,21 @@ document.addEventListener('click', (event) => {
   if (page) go(page);
   if (action === 'identify') showIdentity();
   if (action === 'close') dialog.close();
-  if (action === 'open-bambu-robot') {
-    void globalThis.workstation.openBambuRobot().then(({ ok }) => {
-      if (ok) return;
-      state.chat.feedback = '无法加载拓竹官网，请检查网络后重试。';
-      syncChatComposer();
-    });
+  if (action === 'toggle-bambu-robot') {
+    if (target.getAttribute('aria-expanded') === 'true') {
+      void globalThis.workstation.hideBambuRobot();
+    } else {
+      void globalThis.workstation.openBambuRobot('direct').then(({ ok }) => {
+        const feedback = document.querySelector('#bambu-robot-feedback');
+        feedback.hidden = ok;
+        feedback.textContent = ok ? '' : '无法加载拓竹官网，请收起后重试。';
+      });
+    }
   }
-  if (action === 'hide-bambu-robot') void globalThis.workstation.hideBambuRobot();
+  if (action === 'hide-bambu-robot') {
+    void globalThis.workstation.hideBambuRobot();
+    document.querySelector('#bambu-robot-launcher').focus();
+  }
   if (action === 'logout') void runRisk('logout', {}, null, target);
   if (action === 'retry-camera' && ['error', 'reconnecting'].includes(state.camera.state)) void connectCamera();
   if (riskAction === 'withdraw') void runRisk('withdraw', { id: riskId }, document.querySelector('#risk-action-feedback'), target);
@@ -475,9 +486,14 @@ document.addEventListener('click', (event) => {
   }
 });
 
-globalThis.workstation?.onBambuRobotVisibility((visible) => {
-  document.querySelector('#bambu-robot-panel').hidden = !visible;
-  document.body.classList.toggle('bambu-robot-open', visible);
+const robotLauncher = document.querySelector('#bambu-robot-launcher');
+mountSettings(globalThis.workstation, showDialog);
+robotLauncher.hidden = !globalThis.workstation?.openBambuRobot;
+globalThis.workstation?.onBambuRobotVisibility((mode) => {
+  document.querySelector('#bambu-robot-panel').hidden = !mode;
+  document.querySelector('#bambu-robot-title').textContent = mode === 'consult' ? '拓竹官网 · 工作站咨询' : '拓竹官网聊天';
+  document.querySelector('#bambu-robot-feedback').hidden = true;
+  robotLauncher.setAttribute('aria-expanded', String(Boolean(mode)));
 });
 renderPage();
 globalThis.workstation?.getVersion().then((version) => {
