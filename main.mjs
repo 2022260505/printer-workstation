@@ -10,6 +10,8 @@ import { readStudioDevice, studioCameraPath } from './backend/studio.mjs';
 import { createStudioMonitor } from './backend/studio-job.mjs';
 import { startAssistantA2A } from './backend/assistant-a2a.mjs';
 import { createBambuRobot } from './backend/bambu-robot.mjs';
+import { createUserRisk, openRiskStore } from './backend/user-risk.mjs';
+import { createRiskCoach } from './backend/risk-coach.mjs';
 
 const uiFile = fileURLToPath(new URL('./ui/index.html', import.meta.url));
 let printer;
@@ -18,6 +20,7 @@ let activeDevice = null;
 let discovery;
 let assistant;
 let robot;
+let userRisk;
 
 const configFile = () => join(app.getPath('userData'), 'printer-connection.bin');
 
@@ -82,7 +85,11 @@ function openWindow() {
   robot = createBambuRobot(window, (visible) => {
     if (!window.webContents.isDestroyed()) window.webContents.send('workstation:bambu-robot-visibility', visible);
   });
-  window.on('closed', () => { robot = undefined; });
+  window.webContents.on('render-process-gone', () => userRisk?.resetSession());
+  window.on('closed', () => {
+    robot = undefined;
+    userRisk?.resetSession();
+  });
   return window.loadFile(uiFile);
 }
 
@@ -96,7 +103,31 @@ function handleWorkstationRequest(channel, handler) {
 }
 
 handleWorkstationRequest('get-version', () => app.getVersion());
-handleWorkstationRequest('get-printer-status', () => printer.getStatus());
+async function readRiskPrinter() {
+  const monitor = printer;
+  const device = activeDevice;
+  const studio = device?.mode === 'studio';
+  const serial = studio ? readStudioDevice().serial : device?.serial?.trim();
+  const snapshot = await monitor.getStatus();
+  const sameDevice = monitor === printer && (!studio || readStudioDevice().serial === serial);
+  return {
+    key: sameDevice && serial ? serial.toUpperCase() : null,
+    canTrack: Boolean(sameDevice && serial && !studio),
+    snapshot: sameDevice ? snapshot : { connection: 'connecting' },
+  };
+}
+
+handleWorkstationRequest('get-printer-status', async () => {
+  const device = await readRiskPrinter();
+  try { userRisk?.observe(device); }
+  catch (error) { console.error('Unable to save print result', error.message); }
+  return device.snapshot;
+});
+handleWorkstationRequest('user-risk', async (action, input) => {
+  if (!userRisk) return { error: '用户档案不可用，请联系管理员检查本机存储。' };
+  try { return { value: await userRisk.request(action, input) }; }
+  catch (error) { return { error: error.message }; }
+});
 handleWorkstationRequest('get-printer-connection', () => activeDevice);
 handleWorkstationRequest('get-studio-printer', () => {
   const studio = readStudioDevice();
@@ -163,9 +194,26 @@ function launchWindow() {
   });
 }
 
-app.whenReady().then(async () => {
+async function start() {
   const explicit = process.env.BAMBU_HOST && process.env.BAMBU_SERIAL && process.env.BAMBU_ACCESS_CODE;
   configurePrinter(explicit ? null : loadPrinterConfig());
+  let coach;
+  try { coach = createRiskCoach(process.env.WORKSTATION_RISK_LLM_URL, process.env.WORKSTATION_RISK_LLM_MODEL); }
+  catch (error) { console.error('Unable to configure the local risk coach', error.message); }
+  try {
+    if (!safeStorage.isEncryptionAvailable() ||
+        (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+      throw new Error('System encryption is unavailable');
+    }
+    const store = openRiskStore(join(app.getPath('userData'), 'user-risk.bin'), safeStorage);
+    const risk = createUserRisk({ store, readPrinter: readRiskPrinter, coach });
+    risk.bootstrap(process.env.WORKSTATION_ADMIN_LOGIN || 'print-admin', process.env.WORKSTATION_ADMIN_PIN);
+    userRisk = risk;
+  } catch (error) {
+    console.error('Unable to initialize user risk', error.message);
+  } finally {
+    delete process.env.WORKSTATION_ADMIN_PIN;
+  }
   const ask = (text) => {
     if (!robot) throw new Error('请先打开工作站窗口。');
     return robot.ask(text);
@@ -185,7 +233,10 @@ app.whenReady().then(async () => {
     catch (fallbackError) { console.error('Unable to start the private A2A endpoint', fallbackError.message); }
   }
   launchWindow();
-});
+}
+
+if (app.requestSingleInstanceLock()) app.whenReady().then(start);
+else app.quit();
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) launchWindow();
 });

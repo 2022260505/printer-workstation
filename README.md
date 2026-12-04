@@ -11,9 +11,32 @@ npm.cmd ci
 npm.cmd start
 ```
 
-执行 `npm.cmd run check` 可检查 JavaScript 语法。
+执行 `npm.cmd run check` 检查 JavaScript 语法，执行 `npm.cmd test` 验证风险流程。
 
-运行总览显示实时画面、打印机状态和当前任务。未配置设备时，显示打印机「未配置」和摄像头「未接入」。任务历史、用户和权限使用演示数据。可从右上角切换普通用户或管理员，退出身份后恢复访客权限。演示会话只在当前窗口有效。
+运行总览显示实时画面、打印机状态和当前任务。未配置设备时，显示打印机「未配置」和摄像头「未接入」。个人打印记录需要登录后查看。
+
+## 用户管理与打印前检查
+
+首次部署时，在启动前为初始管理员 `print-admin` 设置 6–12 位数字 PIN。可通过 `WORKSTATION_ADMIN_LOGIN` 指定其他账号。初始化只在用户档案为空时执行。
+
+```powershell
+$env:WORKSTATION_ADMIN_PIN = Read-Host '初始管理员 PIN' -MaskInput
+try { npm.cmd start } finally { Remove-Item Env:WORKSTATION_ADMIN_PIN -ErrorAction SilentlyContinue }
+```
+
+1. 从右上角登录，进入「管理中心」创建普通用户和负责复核的管理员账号。管理员可核实培训记录、停用账号或重设 PIN。
+2. 操作员登录后，在「用户状态」选择本次耗材和任务类型。系统结合培训、过往成功经验、近期失败和设备状态给出风险分数、原因与检查清单。未培训或高风险任务需要另一位管理员现场复核。设备不可用时暂停登记。
+3. 确认登记后，在 Bambu Studio 等工具中发送打印任务。登记有效期为 10 分钟。到「任务历史」选择「关联我的当前任务」并核对任务。LAN 直连根据任务编号记录设备上报的结果。Studio 状态页没有稳定的任务编号，需另一位管理员在打印结束后复核结果。
+
+档案与登记保存在 Electron 本机应用数据目录的 `user-risk.bin`，由系统加密。当前以账号和 PIN 验证现场身份。工作站控制打印前登记，外部工具仍可独立向打印机发送任务。
+
+可选的本地模型按个人历史调整提醒顺序。配置支持 `/chat/completions` 的本机服务后再启动应用，模型不可用时自动使用规则提醒。
+
+```powershell
+$env:WORKSTATION_RISK_LLM_URL = 'http://127.0.0.1:11434/v1'
+$env:WORKSTATION_RISK_LLM_MODEL = '<已加载的本地模型>'
+npm.cmd start
+```
 
 ## 拓竹官网聊天
 
@@ -53,5 +76,5 @@ npm.cmd start
 - `main.mjs` 创建 Electron 窗口并处理 IPC。
 - `preload.cjs` 暴露界面可调用的 Electron 方法。
 - `backend/` 包含 H2D 状态适配器和 FFmpeg 采集进程。
-- `ui/` 包含页面、样式、演示数据和摄像头适配器。
+- `ui/` 包含页面、样式、用户与风险界面和摄像头适配器。
 - [接口文档](docs/interfaces.md) 记录现有接口和待对接边界。新增、修改或移除接口时，在同一次 Git 提交中更新这份文档。

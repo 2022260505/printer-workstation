@@ -1,4 +1,4 @@
-import { history, accounts, roles } from './demo.mjs';
+import { assessmentForm, loginForm, preflightForm, riskHistory, roleLabels, studioResultForm, userAdmin } from './user-risk.mjs';
 import { openPrinterCamera } from './camera.mjs';
 import { mountPrinterManagement, printerManagementPage } from './printers.mjs';
 import { isAssistantAvailable, sendAssistantMessage } from './assistant.mjs';
@@ -15,10 +15,10 @@ const connectionLabels = {
 const cameraLabels = {
   loading: '正在连接', disconnected: '未接入', error: '连接失败', ready: '实时画面', reconnecting: '正在重连',
 };
-const filters = { all: '全部任务', completed: '已完成', cancelled: '已取消' };
 const newChat = () => ({ messages: [], draft: '', pending: false, feedback: '' });
+const filters = { all: '全部', completed: '已完成', failed: '打印失败', cancelled: '已取消' };
 const state = {
-  page: 'overview', filter: 'all', account: null, printer: { connection: 'connecting' },
+  page: 'overview', filter: 'all', account: null, records: [], users: [], riskFeedback: '', printer: { connection: 'connecting' },
   camera: { state: 'loading' }, chat: newChat(),
 };
 const content = document.querySelector('#content');
@@ -153,21 +153,10 @@ function renderPrinter() {
 function userCard(showDetails = false) {
   const name = state.account?.name ?? '等待身份识别';
   return `<section class="card user-card">
-    ${cardHeader('当前用户', badge(state.account ? '演示会话' : '未识别', state.account ? 'green' : 'neutral'))}
-    <div class="user-row"><span class="user-icon">${icon('user')}</span><div><strong>${name}</strong><small>${roles[role()].label}权限</small></div>
+    ${cardHeader('当前用户', badge(state.account ? '已验证' : '未识别', state.account ? 'green' : 'neutral'))}
+    <div class="user-row"><span class="user-icon">${icon('user')}</span><div><strong>${escape(name)}</strong><small>${roleLabels[role()]}${state.account ? ' · ' + (state.account.trained ? '已培训' : '待培训') : ''}</small></div>
     ${showDetails ? `<button type="button" class="icon-button" data-page="identity" aria-label="打开用户状态">${icon('chevron')}</button>` : ''}</div>
   </section>`;
-}
-
-function taskTable(jobs, { compact = false } = {}) {
-  if (!jobs.length) return '<p class="empty-list">当前筛选条件下没有任务。</p>';
-  return `<div class="table-wrap"><table aria-label="打印任务">
-    <thead><tr><th scope="col">任务名称</th>${compact ? '' : '<th scope="col">使用人</th>'}<th scope="col">结束时间</th>
-      ${compact ? '' : '<th scope="col">用时</th>'}<th scope="col">状态</th></tr></thead>
-    <tbody>${jobs.map((job) => `<tr><td><button type="button" class="task-link" data-job="${job.id}">${job.name}<small>${job.id}</small></button></td>
-      ${compact ? '' : `<td>${job.user}</td>`}<td>${job.time}</td>${compact ? '' : `<td>${job.duration}</td>`}
-      <td>${badge(statusLabels[job.status], job.status === 'completed' ? 'green' : 'amber')}</td></tr>`).join('')}</tbody>
-  </table></div>`;
 }
 
 function chatCard() {
@@ -222,48 +211,40 @@ function overviewPage() {
     <div class="overview-current"><section class="card job-card" id="current-job"></section>${userCard(true)}</div>
   </div>
   <div class="dashboard overview-lower"><section class="card history-card">
-    ${cardHeader('最近任务（演示）', button('查看全部', { page: 'history', glyph: 'arrow' }))}
-    ${taskTable(history.slice(0, 3), { compact: true })}</section>${chatCard()}</div>`;
+    ${cardHeader('我的最近打印记录', button('查看全部', { page: 'history', glyph: 'arrow' }))}
+    <div id="risk-history"></div></section>${chatCard()}</div>`;
 }
 
 function historyPage() {
-  return `<section class="card history-card">${cardHeader('打印记录', badge('演示数据'))}
+  return `<section class="card history-card">${cardHeader('我的打印记录', button('打印前检查', { page: 'identity' }))}
     <div class="filters" role="group" aria-label="按任务状态筛选">${Object.entries(filters).map(([value, label]) =>
       `<button type="button" class="filter" data-filter="${value}" aria-pressed="${state.filter === value}">${label}</button>`
     ).join('')}</div>
-    <div id="history-results">${taskTable(filteredJobs())}</div></section>`;
-}
-
-function filteredJobs() {
-  return history.filter((job) => state.filter === 'all' || job.status === state.filter);
+    <p class="risk-note" id="risk-action-feedback" role="status"></p>
+    <div id="risk-history"></div></section>`;
 }
 
 function identityPage() {
-  const access = roles[role()];
-  return `<div class="detail-grid">${userCard()}<section class="card detail-card">
-      ${cardHeader('访问权限', badge(access.label, 'blue'))}
-      <ul class="permission-list">${access.permissions.map((permission) => `<li>${permission}</li>`).join('')}</ul>
-    </section></div>
-    <section class="card identity-panel">${cardHeader('现场身份识别', badge('未接入'))}
-      <p>身份识别服务接入前，可以切换演示身份来验证界面权限。</p>
-      <div class="action-row">${button(state.account ? '切换演示身份' : '选择演示身份', { action: 'identify', primary: true })}
+  return `${userCard()}
+    <section class="card identity-panel">${cardHeader('本机身份验证')}
+      <div class="action-row">${button(state.account ? '切换账号' : '账号登录', { action: 'identify', primary: true })}
       ${state.account ? button('退出当前身份', { action: 'logout' }) : ''}</div>
-    </section>`;
+    </section>
+    ${state.account ? preflightForm(cardHeader) : ''}`;
 }
 
 function adminPage() {
   if (role() !== 'admin') {
     return `<section class="card locked"><span class="user-icon">${icon('lock')}</span><h2>需要管理员权限</h2>
-      <p>请切换到管理员身份。</p>${button('识别身份', { action: 'identify', glyph: 'scan', primary: true })}</section>`;
+      <p>请用管理员账号登录。</p>${button('账号登录', { action: 'identify', glyph: 'scan', primary: true })}</section>`;
   }
   return `<div class="detail-grid"><section class="card detail-card">
       ${cardHeader('用户管理')}
-      <ul class="admin-list">${accounts.map((account) => `<li><div><strong>${account.name}</strong><small>${roles[account.role].label}</small></div>
-      ${badge(account.active ? '已启用' : '已停用', account.active ? 'green' : 'neutral')}</li>`).join('')}</ul></section>
+      ${userAdmin(state.users, escape)}</section>
       <section class="card detail-card">${cardHeader('设备接入')}
       <ul class="admin-list"><li><strong>打印机状态</strong><span id="admin-printer-status"></span></li>
       <li><strong>打印机摄像头</strong><span id="admin-camera-status"></span></li>
-      <li><strong>现场身份识别</strong>${badge('未接入')}</li></ul>
+      <li><strong>身份验证</strong>${badge('本机账号 + PIN', 'green')}</li></ul>
       </section></div>`;
 }
 
@@ -272,7 +253,7 @@ const pages = { overview: overviewPage, history: historyPage, identity: identity
 function renderPage() {
   const { page } = state;
   document.querySelector('#page-title').textContent = titles[page];
-  document.querySelector('#top-identity-label').textContent = state.account ? state.account.name : '识别身份';
+  document.querySelector('#top-identity-label').textContent = state.account ? state.account.name : '账号登录';
   document.querySelector('#admin-lock').hidden = role() === 'admin';
   nav.forEach((item) => {
     if (item.dataset.page === page) item.setAttribute('aria-current', 'page');
@@ -282,6 +263,7 @@ function renderPage() {
   renderPrinter();
   renderCamera();
   renderChat();
+  renderRiskHistory();
   mountPrinterManagement(changePrinter);
 }
 
@@ -299,33 +281,114 @@ function showDialog(title, body) {
 }
 
 function showIdentity() {
-  const options = accounts.filter((account) => account.active).map((account) =>
-    `<button type="button" class="identity-option" data-role="${account.role}">
-      <span class="user-icon">${icon(account.role === 'admin' ? 'shield' : 'user')}</span>
-      <span><strong>${account.name}</strong><small>${roles[account.role].label}</small></span>${icon('chevron')}
-    </button>`).join('');
-  showDialog('识别身份', `<p class="dialog-note">身份识别服务未接入。选择一个演示身份进入工作站。</p>
-    <div class="identity-options">${options}</div>
+  showDialog('账号登录', `${loginForm()}
     ${state.account ? `<div class="dialog-footer">${button('退出当前身份', { action: 'logout' })}</div>` : ''}`);
 }
 
-function showJob(job) {
-  const details = [['任务编号', job.id], ['使用人', job.user], ['结束时间', job.time], ['用时', job.duration], ['状态', statusLabels[job.status]]];
-  showDialog(escape(job.name), `<dl class="job-details">${details.map(([label, value]) =>
-    `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`
-  ).join('')}</dl>`);
+function renderRiskHistory() {
+  const region = document.querySelector('#risk-history');
+  if (!region) return;
+  const compact = state.page === 'overview';
+  const records = compact ? state.records.slice(0, 3) : state.records.filter(({ status }) => state.filter === 'all' || status === state.filter);
+  region.innerHTML = state.account ? riskHistory(records, escape, { compact })
+    : `<div class="action-row">${button('登录查看个人记录', { action: 'identify' })}</div>`;
+  const message = document.querySelector('#risk-action-feedback');
+  if (message) message.textContent = state.riskFeedback;
 }
 
-function setAccount(account) {
-  if (state.account !== account) state.chat = newChat();
-  state.account = account;
-  if (dialog.open) dialog.close();
-  renderPage();
-  content.focus({ preventScroll: true });
-  announcement.textContent = account ? `当前身份已切换为${account.name}` : '已退出当前身份';
+async function requestRisk(action, payload) {
+  const response = await globalThis.workstation?.userRisk(action, payload);
+  if (!response) throw new Error('用户管理服务不可用。');
+  if (response.error) throw new Error(response.error);
+  return response.value;
 }
+
+function updateRiskView(view, refreshPage = false) {
+  const changed = state.account?.id !== view.user?.id;
+  if (changed) {
+    state.chat = newChat();
+    state.filter = 'all';
+    state.riskFeedback = '';
+    if (dialog.open) dialog.close();
+    announcement.textContent = view.user ? `已登录 ${view.user.name}` : '已退出当前身份';
+  }
+  const recordsChanged = JSON.stringify(state.records) !== JSON.stringify(view.records);
+  state.account = view.user;
+  state.records = view.records;
+  state.users = view.users;
+  if (changed || refreshPage) renderPage();
+  else if (recordsChanged) renderRiskHistory();
+}
+
+let riskBusy = false;
+let riskRevision = 0;
+async function runRisk(action, payload, feedbackNode, origin) {
+  if (riskBusy && action !== 'logout') return;
+  riskBusy = true;
+  const revision = ++riskRevision;
+  const accountId = state.account?.id;
+  const submitter = origin.matches('button') ? origin : origin.querySelector('button[type="submit"]');
+  if (submitter) submitter.disabled = true;
+  try {
+    if (feedbackNode) feedbackNode.textContent = '';
+    if (action === 'prepare') document.querySelector('#risk-assessment')?.replaceChildren();
+    const value = await requestRisk(action, payload);
+    if (revision !== riskRevision) return;
+    if (action === 'prepare') {
+      const region = document.querySelector('#risk-assessment');
+      if (origin.isConnected && accountId === state.account?.id && region &&
+          origin.elements.material.value === payload.material && origin.elements.kind.value === payload.kind) {
+        region.innerHTML = assessmentForm(value, escape);
+      }
+      return;
+    }
+    if (['login', 'link', 'studio-result'].includes(action) && dialog.open) dialog.close();
+    if (action === 'login' && state.page !== 'admin') state.page = 'identity';
+    updateRiskView(value, true);
+    if (action === 'authorize') {
+      state.riskFeedback = value.records[0].canTrack ?
+        '登记完成，有效期 10 分钟。在外部工具启动后，请确认并关联自己的当前任务。' :
+        '登记完成，有效期 10 分钟。在 Studio 启动后请关联任务，结束后由管理员复核结果。';
+      state.filter = 'all';
+      go('history');
+    } else if (action === 'link' || action === 'withdraw' || action === 'studio-result') {
+      state.riskFeedback = {
+        link: value.records.find(({ id }) => id === payload.id)?.canTrack ?
+          '已关联，工作站将记录设备上报的任务结果。' : '已关联。打印结束后，请管理员现场复核结果。',
+        withdraw: '已撤回登记。', 'studio-result': '已记录经管理员复核的任务结果。',
+      }[action];
+      renderRiskHistory();
+    }
+  } catch (error) {
+    if (revision === riskRevision) {
+      if (feedbackNode?.isConnected) feedbackNode.textContent = error.message;
+      announcement.textContent = error.message;
+    }
+  } finally {
+    if (submitter) submitter.disabled = false;
+    if (revision === riskRevision) riskBusy = false;
+  }
+}
+
+document.addEventListener('submit', (event) => {
+  const origin = event.target;
+  const action = origin.dataset.riskForm;
+  if (!action) return;
+  event.preventDefault();
+  if (riskBusy) return;
+  const form = new FormData(origin);
+  const payload = Object.fromEntries(form);
+  if (action === 'authorize') payload.checked = form.getAll('checked');
+  if (action === 'update-user') {
+    payload.active = form.has('active');
+    payload.trained = form.has('trained');
+  }
+  origin.querySelectorAll('input[type="password"]').forEach((field) => { field.value = ''; });
+  void runRisk(action, payload, origin.querySelector('.risk-feedback'), origin);
+});
 
 content.addEventListener('input', (event) => {
+  if (event.target.form?.dataset.riskForm === 'prepare') document.querySelector('#risk-assessment')?.replaceChildren();
   if (event.target.id !== 'chat-input') return;
   state.chat.draft = event.target.value;
   state.chat.feedback = '';
@@ -371,7 +434,7 @@ content.addEventListener('submit', async (event) => {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('button');
   if (!target) return;
-  const { page, action, filter, job, role: requestedRole } = target.dataset;
+  const { page, action, filter, riskAction, riskId } = target.dataset;
   if (page) go(page);
   if (action === 'identify') showIdentity();
   if (action === 'close') dialog.close();
@@ -383,24 +446,32 @@ document.addEventListener('click', (event) => {
     });
   }
   if (action === 'hide-bambu-robot') void globalThis.workstation.hideBambuRobot();
-  if (action === 'logout') setAccount(null);
+  if (action === 'logout') void runRisk('logout', {}, null, target);
   if (action === 'retry-camera' && ['error', 'reconnecting'].includes(state.camera.state)) void connectCamera();
-  if (requestedRole) {
-    const account = accounts.find((item) => item.active && item.role === requestedRole);
-    if (account) setAccount(account);
+  if (riskAction === 'withdraw') void runRisk('withdraw', { id: riskId }, document.querySelector('#risk-action-feedback'), target);
+  if (riskAction === 'studio-result') showDialog('复核 Studio 打印结果', studioResultForm(riskId, escape));
+  if (riskAction === 'link') {
+    const job = state.printer.currentJob;
+    const record = state.records.find(({ id }) => id === riskId);
+    if (!record || !job || !(record.canTrack ? job.id : job.name) || !['preparing', 'printing', 'paused'].includes(job.status)) {
+      state.riskFeedback = '等待当前设备上报正在进行的任务及可识别的任务信息，再关联。';
+      document.querySelector('#risk-action-feedback').textContent = state.riskFeedback;
+      return;
+    }
+    showDialog('确认任务归属', `<p class="dialog-note">请确认当前设备任务「${escape(job.name || job.id)}」是你刚提交的任务。</p>
+      <form class="risk-form" data-risk-form="link">
+        <input type="hidden" name="id" value="${escape(riskId)}">
+        <input type="hidden" name="jobId" value="${escape(job.id ?? '')}">
+        <input type="hidden" name="jobName" value="${escape(job.name?.slice(0, 160) ?? '')}">
+        <button class="button primary" type="submit">确认关联</button><p class="risk-feedback" role="status"></p>
+      </form>`);
   }
   if (filter) {
     state.filter = filter;
     content.querySelectorAll('[data-filter]').forEach((item) => {
       item.setAttribute('aria-pressed', String(item.dataset.filter === filter));
     });
-    const jobs = filteredJobs();
-    content.querySelector('#history-results').innerHTML = taskTable(jobs);
-    announcement.textContent = `找到 ${jobs.length} 条任务`;
-  }
-  if (job) {
-    const record = history.find((item) => item.id === job);
-    if (record) showJob(record);
+    renderRiskHistory();
   }
 });
 
@@ -432,6 +503,12 @@ async function refreshPrinter() {
   if (!pageActive || revision !== printerRevision) return;
   state.printer = snapshot;
   renderPrinter();
+  const riskRequest = riskRevision;
+  if (state.account && !riskBusy) {
+    void requestRisk('view').then((view) => {
+      if (pageActive && !riskBusy && riskRevision === riskRequest) updateRiskView(view);
+    }).catch(console.error);
+  }
   if (workstation?.getPrinterStatus) {
     printerTimer = setTimeout(refreshPrinter, snapshot.source === 'bambu-studio' ? 4000 : 2000);
   }

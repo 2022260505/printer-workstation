@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('workstation', {
   getVersion: () => ipcRenderer.invoke('workstation:get-version'),
+  userRisk: (action, payload) => ipcRenderer.invoke('workstation:user-risk', action, payload),
   getPrinterStatus: () => ipcRenderer.invoke('workstation:get-printer-status'),
   getPrinterConnection: () => ipcRenderer.invoke('workstation:get-printer-connection'),
   getStudioPrinter: () => ipcRenderer.invoke('workstation:get-studio-printer'),

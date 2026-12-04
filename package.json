@@ -7,7 +7,8 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.mjs && node --check preload.cjs && node --check backend/printer.mjs && node --check backend/camera.mjs && node --check backend/discovery.mjs && node --check backend/studio.mjs && node --check backend/studio-job.mjs && node --check backend/assistant-a2a.mjs && node --check backend/bambu-robot.mjs && node --check ui/app.mjs && node --check ui/printers.mjs && node --check ui/camera.mjs && node --check ui/demo.mjs && node --check ui/icons.mjs && node --check ui/assistant.mjs"
+    "check": "node --check main.mjs && node --check preload.cjs && node --check backend/printer.mjs && node --check backend/camera.mjs && node --check backend/discovery.mjs && node --check backend/studio.mjs && node --check backend/studio-job.mjs && node --check backend/assistant-a2a.mjs && node --check backend/bambu-robot.mjs && node --check backend/print-risk.mjs && node --check backend/risk-coach.mjs && node --check backend/user-risk.mjs && node --check ui/app.mjs && node --check ui/printers.mjs && node --check ui/camera.mjs && node --check ui/user-risk.mjs && node --check ui/icons.mjs && node --check ui/assistant.mjs",
+    "test": "node --test"
   },
   "devDependencies": {
     "electron": "44.9.1"
