@@ -23,6 +23,7 @@
       <div class="nav-section">
         <p>管理</p>
         <nav aria-label="管理">
+          <button type="button" data-page="printers"><span data-icon="printer"></span>打印机管理</button>
           <button type="button" data-page="admin"><span data-icon="shield"></span>管理中心<span class="nav-end" data-icon="lock" id="admin-lock"></span></button>
         </nav>
       </div>
@@ -32,13 +33,16 @@
       <header class="topbar">
         <h1 id="page-title">运行总览</h1>
         <div class="top-actions">
-          <span class="badge neutral">演示模式</span>
+          <span class="badge neutral">身份演示</span>
           <button class="button top-identity" type="button" data-action="identify"><span data-icon="scan"></span><span id="top-identity-label">识别身份</span></button>
         </div>
       </header>
       <main class="content" id="content" tabindex="-1"></main>
     </div>
   </div>
+  <aside id="bambu-robot-panel" class="bambu-robot-panel" aria-label="拓竹官网聊天" hidden>
+    <header><strong>拓竹官网聊天</strong><button type="button" class="button" data-action="hide-bambu-robot">收起</button></header>
+  </aside>
   <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
   <div id="announcement" class="visually-hidden" role="status"></div>
 </body>

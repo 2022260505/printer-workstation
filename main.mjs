@@ -1,7 +1,63 @@
-import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, safeStorage } from 'electron';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { isIPv4 } from 'node:net';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createPrinterMonitor } from './backend/printer.mjs';
+import { createCameraCapture } from './backend/camera.mjs';
+import { discoverPrinters } from './backend/discovery.mjs';
+import { readStudioDevice, studioCameraPath } from './backend/studio.mjs';
+import { createStudioMonitor } from './backend/studio-job.mjs';
+import { startAssistantA2A } from './backend/assistant-a2a.mjs';
+import { createBambuRobot } from './backend/bambu-robot.mjs';
 
 const uiFile = fileURLToPath(new URL('./ui/index.html', import.meta.url));
+let printer;
+let camera;
+let activeDevice = null;
+let discovery;
+let assistant;
+let robot;
+
+const configFile = () => join(app.getPath('userData'), 'printer-connection.bin');
+
+function printerConfig(input) {
+  if (input?.mode === 'studio') return { mode: 'studio' };
+  const host = typeof input?.host === 'string' ? input.host.trim() : '';
+  const serial = typeof input?.serial === 'string' ? input.serial.trim() : '';
+  const accessCode = typeof input?.accessCode === 'string' ? input.accessCode.trim() : '';
+  if (!isIPv4(host) || !/^[a-z\d]{6,32}$/i.test(serial) || !accessCode || accessCode.length > 64) return null;
+  return { host, serial, accessCode };
+}
+
+function loadPrinterConfig() {
+  try {
+    return printerConfig(JSON.parse(safeStorage.decryptString(readFileSync(configFile()))));
+  } catch {
+    return null;
+  }
+}
+
+function configurePrinter(config) {
+  printer?.close();
+  camera?.close();
+  if (config?.mode === 'studio') {
+    activeDevice = { mode: 'studio' };
+    printer = createStudioMonitor();
+    camera = createCameraCapture(
+      { PRINTER_CAMERA_SDP: studioCameraPath(), PRINTER_FFMPEG: process.env.PRINTER_FFMPEG },
+      { useArrivalTimestamps: true },
+    );
+    return;
+  }
+  const env = config ? {
+    ...process.env, BAMBU_HOST: config.host, BAMBU_SERIAL: config.serial, BAMBU_ACCESS_CODE: config.accessCode,
+    PRINTER_CAMERA_URL: undefined, PRINTER_CAMERA_SDP: undefined, BAMBU_MQTT_CA_FILE: undefined,
+  } : process.env;
+  activeDevice = env.BAMBU_HOST && env.BAMBU_SERIAL ? { host: env.BAMBU_HOST, serial: env.BAMBU_SERIAL } : null;
+  printer = createPrinterMonitor(env);
+  camera = createCameraCapture(env);
+}
 
 function openWindow() {
   const window = new BrowserWindow({
@@ -23,14 +79,80 @@ function openWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.once('ready-to-show', () => window.show());
+  robot = createBambuRobot(window, (visible) => {
+    if (!window.webContents.isDestroyed()) window.webContents.send('workstation:bambu-robot-visibility', visible);
+  });
+  window.on('closed', () => { robot = undefined; });
   return window.loadFile(uiFile);
 }
 
-ipcMain.handle('workstation:get-version', (event) => {
-  if (event.senderFrame?.url !== pathToFileURL(uiFile).href) {
-    throw new Error('Unexpected sender');
+function handleWorkstationRequest(channel, handler) {
+  ipcMain.handle(`workstation:${channel}`, (event, ...args) => {
+    if (event.senderFrame?.url !== pathToFileURL(uiFile).href) {
+      throw new Error('Unexpected sender');
+    }
+    return handler(...args);
+  });
+}
+
+handleWorkstationRequest('get-version', () => app.getVersion());
+handleWorkstationRequest('get-printer-status', () => printer.getStatus());
+handleWorkstationRequest('get-printer-connection', () => activeDevice);
+handleWorkstationRequest('get-studio-printer', () => {
+  const studio = readStudioDevice();
+  return { serial: studio.serial, hasCameraDescriptor: Boolean(studio.cameraSdp) };
+});
+handleWorkstationRequest('discover-printers', () => {
+  discovery ??= discoverPrinters().finally(() => { discovery = undefined; });
+  return discovery;
+});
+handleWorkstationRequest('connect-printer', (input) => {
+  const config = printerConfig(input);
+  if (!config) return { ok: false };
+  let saved = false;
+  const temporary = `${configFile()}.${process.pid}.tmp`;
+  try {
+    if (safeStorage.isEncryptionAvailable() &&
+      (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')) {
+      writeFileSync(temporary, safeStorage.encryptString(JSON.stringify(config)));
+      renameSync(temporary, configFile());
+      saved = true;
+    }
+  } catch {
+    try { rmSync(temporary, { force: true }); } catch { /* Continue with a session-only connection. */ }
   }
-  return app.getVersion();
+  configurePrinter(config);
+  return { ok: true, saved, device: activeDevice };
+});
+handleWorkstationRequest('get-camera-frame', (afterFrameId) => {
+  if (afterFrameId !== null && (!Number.isSafeInteger(afterFrameId) || afterFrameId < 1)) {
+    throw new Error('Invalid frame ID');
+  }
+  return camera.getFrame(afterFrameId);
+});
+handleWorkstationRequest('release-camera', () => camera.close());
+handleWorkstationRequest('open-bambu-robot', async () => {
+  try {
+    await robot.open();
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+});
+handleWorkstationRequest('hide-bambu-robot', () => robot?.hide());
+handleWorkstationRequest('send-assistant-message', async (text) => {
+  if (typeof text !== 'string' || !text.trim() || text.length > 4000) return { error: '请输入 1 至 4000 个字符。' };
+  try {
+    return await assistant.send(text);
+  } catch {
+    return { error: '本地 A2A 服务暂不可用，请检查官网聊天记录后再试。' };
+  }
+});
+
+app.on('before-quit', () => {
+  printer?.close();
+  camera?.close();
+  assistant?.close();
 });
 
 function launchWindow() {
@@ -41,7 +163,29 @@ function launchWindow() {
   });
 }
 
-app.whenReady().then(launchWindow);
+app.whenReady().then(async () => {
+  const explicit = process.env.BAMBU_HOST && process.env.BAMBU_SERIAL && process.env.BAMBU_ACCESS_CODE;
+  configurePrinter(explicit ? null : loadPrinterConfig());
+  const ask = (text) => {
+    if (!robot) throw new Error('请先打开工作站窗口。');
+    return robot.ask(text);
+  };
+  const port = Number(process.env.WORKSTATION_A2A_PORT ?? 7342);
+  const token = process.env.WORKSTATION_A2A_TOKEN;
+  try {
+    if (token && (token.length < 24 || !/^[\x21-\x7e]+$/.test(token) ||
+        !Number.isInteger(port) || port < 1 || port > 65535)) {
+      throw new Error('External A2A needs a token of at least 24 printable ASCII characters and a valid port.');
+    }
+    assistant = await startAssistantA2A(token ? { ask, token, port } : { ask });
+    if (token) console.info('Local Bambu Robot Agent Card:', assistant.cardURL);
+  } catch (error) {
+    console.error('Unable to expose the configured local A2A endpoint', error.message);
+    try { assistant = await startAssistantA2A({ ask }); }
+    catch (fallbackError) { console.error('Unable to start the private A2A endpoint', fallbackError.message); }
+  }
+  launchWindow();
+});
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) launchWindow();
 });

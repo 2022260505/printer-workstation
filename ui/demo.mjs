@@ -1,13 +1,3 @@
-export const currentJob = {
-  id: 'JOB-0108',
-  name: '双槽收纳盒',
-  material: 'PLA',
-  progress: 64,
-  layer: 128,
-  totalLayers: 200,
-  remaining: '42 分钟',
-};
-
 export const history = [
   { id: 'JOB-0107', name: '桌面理线夹', user: '演示用户', time: '今天 09:42', duration: '36 分钟', status: 'completed' },
   { id: 'JOB-0106', name: '定位支架', user: '演示用户', time: '今天 08:26', duration: '1 小时 12 分钟', status: 'completed' },

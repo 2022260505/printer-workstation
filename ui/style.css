@@ -21,6 +21,11 @@ svg { display: block; flex: none; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 
 .shell { display: grid; grid-template-columns: clamp(178px, 19vw, 252px) minmax(0, 1fr); height: 100vh; }
+.bambu-robot-open .shell { width: calc(100% - min(480px, 55vw)); grid-template-columns: minmax(0, 1fr); }
+.bambu-robot-open .sidebar { display: none; }
+.bambu-robot-open .dashboard { grid-template-columns: minmax(0, 1fr); }
+.bambu-robot-panel { position: fixed; inset: 0 0 0 auto; width: min(480px, 55vw); background: var(--surface); }
+.bambu-robot-panel header { display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 14px; }
 .sidebar { display: flex; flex-direction: column; min-width: 0; padding: 0 12px 14px; border-right: 1px solid #2c2c2c; }
 .brand, .station { display: flex; align-items: center; gap: 10px; }
 .brand { min-height: 65px; margin: 0 7px 15px; }
@@ -70,14 +75,16 @@ nav button svg { width: 16px; height: 16px; }
 .blue { background: #2e3b50; color: #aac7ff; }
 .camera-card, .job-card { display: flex; flex-direction: column; min-width: 0; }
 .camera-card { padding-bottom: 14px; }
-.camera-frame { position: relative; display: grid; place-items: center; flex: 1; min-height: clamp(220px, 22vw, 350px); margin: 0 14px; overflow: hidden; border: 1px solid #303030; border-radius: 9px; background: #141414; }
+.camera-frame { position: relative; display: grid; place-items: center; flex: 1 0 auto; aspect-ratio: 5 / 3; min-height: 220px; margin: 0 14px; overflow: hidden; border: 1px solid #303030; border-radius: 9px; background: #141414; }
 .camera-empty { padding: 16px; color: var(--muted); text-align: center; font-size: 13px; }
-.camera-frame video { position: absolute; inset: 0; width: 100%; height: 100%; background: #141414; object-fit: contain; }
+.camera-empty button { margin-top: 8px; }
+.camera-frame video { position: absolute; inset: 0; width: 100%; height: 100%; background: #141414; object-fit: cover; }
 .job-card { padding-bottom: 14px; }
 .job-name { display: grid; gap: 4px; padding: 3px 16px; }
-.job-name strong { font-size: 17px; }
+.job-name strong { font-size: 17px; overflow-wrap: anywhere; }
 .job-name span, .progress-label span, .metrics dt, .user-row small, .admin-list small { color: var(--muted); font-size: 12px; }
-.job-name i { margin: 0 3px; font-style: normal; }
+.job-name span { overflow-wrap: anywhere; }
+.job-empty { padding: 3px 16px 14px; color: var(--muted); font-size: 13px; }
 .progress-label { display: flex; align-items: baseline; justify-content: space-between; margin: 10px 16px 3px; }
 .progress-label strong { color: var(--blue); font-size: 28px; font-variant-numeric: tabular-nums; }
 .progress-label small { margin-left: 2px; font-size: 15px; }
@@ -87,6 +94,10 @@ progress::-webkit-progress-value { border-radius: 10px; background: #6898fb; }
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: auto 16px 0; padding: 11px 0 0; border-top: 1px solid var(--line); }
 .metrics dd { margin-top: 4px; font-weight: 600; white-space: nowrap; }
 .metrics dd small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.printer-summary { margin: 12px 16px 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.printer-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.printer-temperatures { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border: 0; }
+.printer-temperatures dd { white-space: normal; }
 
 .user-row { display: flex; align-items: center; gap: 9px; padding: 0 16px 16px; }
 .user-row small, .admin-list small, .identity-option small, .task-link small { display: block; margin-top: 2px; }
@@ -110,6 +121,15 @@ tr:hover td { background: #282828; }
 .filter:hover { background: var(--hover); }
 .filter[aria-pressed="true"] { background: #303030; color: var(--blue); }
 .empty-list { padding: 20px 16px; color: var(--muted); }
+.printer-form { display: grid; gap: 12px; padding: 0 16px 16px; }
+.printer-form label { display: grid; gap: 5px; font-size: 13px; }
+.printer-form input { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+.printer-form > p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.printer-form > button { justify-self: start; }
+.studio-printer { margin-bottom: 14px; }
+.studio-printer > p { padding: 0 16px 14px; color: var(--muted); overflow-wrap: anywhere; font-size: 13px; }
+.printer-form button:disabled, #scan-printers:disabled { opacity: .6; cursor: default; }
+#discovered-printers li > div { min-width: 0; overflow-wrap: anywhere; }
 
 .chat-card { display: flex; flex-direction: column; min-height: 242px; }
 .chat-log { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 84px; max-height: 265px; margin: 0 14px; padding: 10px; overflow: auto; border: 1px solid #303030; border-radius: 9px; background: #1b1b1b; scrollbar-color: #454545 transparent; }
