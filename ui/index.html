@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <title>Lab Manager</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="工作站导航">
+      <div class="brand"><img src="./lab-manager.svg" alt="" width="30" height="30"><strong>Lab Manager</strong><span id="version" class="version"></span></div>
+      <div class="nav-section">
+        <p>工作台</p>
+        <nav aria-label="工作台">
+          <button type="button" data-page="overview"><span data-icon="grid"></span>运行总览</button>
+          <button type="button" data-page="history"><span data-icon="history"></span>任务历史</button>
+          <button type="button" data-page="identity"><span data-icon="scan"></span>用户状态</button>
+        </nav>
+      </div>
+      <div class="nav-section">
+        <p>管理</p>
+        <nav aria-label="管理">
+          <button type="button" data-page="admin"><span data-icon="shield"></span>管理中心<span class="nav-end" data-icon="lock" id="admin-lock"></span></button>
+        </nav>
+      </div>
+      <div class="station"><span class="station-icon" data-icon="monitor"></span><strong>现场终端</strong></div>
+    </aside>
+    <div class="workspace" id="workspace">
+      <header class="topbar">
+        <h1 id="page-title">运行总览</h1>
+        <div class="top-actions">
+          <span class="badge neutral">演示模式</span>
+          <button class="button top-identity" type="button" data-action="identify"><span data-icon="scan"></span><span id="top-identity-label">识别身份</span></button>
+        </div>
+      </header>
+      <main class="content" id="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <div id="announcement" class="visually-hidden" role="status"></div>
+</body>
+</html>

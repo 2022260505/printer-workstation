@@ -1,0 +1,15 @@
+{
+  "name": "printer-workstation",
+  "productName": "Lab Manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.mjs && node --check preload.cjs && node --check ui/app.mjs && node --check ui/camera.mjs && node --check ui/demo.mjs && node --check ui/icons.mjs"
+  },
+  "devDependencies": {
+    "electron": "44.9.1"
+  }
+}
