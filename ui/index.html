@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
   <title>Lab Manager</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
@@ -21,6 +21,7 @@
         <p>工作台</p>
         <nav aria-label="工作台">
           <button type="button" data-page="overview"><span data-icon="grid"></span>运行总览</button>
+          <button type="button" data-page="chat"><span data-icon="chat"></span>工作站聊天</button>
           <button type="button" data-page="history"><span data-icon="history"></span>任务历史</button>
           <button type="button" data-page="identity"><span data-icon="scan"></span>用户状态</button>
         </nav>
@@ -32,18 +33,37 @@
           <button type="button" data-page="admin"><span data-icon="shield"></span>管理中心<span class="nav-end" data-icon="lock" id="admin-lock"></span></button>
         </nav>
       </div>
-      <div class="station"><span class="station-icon" data-icon="monitor"></span><strong>现场终端</strong></div>
     </aside>
     <div class="workspace" id="workspace">
       <header class="topbar">
         <h1 id="page-title">运行总览</h1>
         <div class="top-actions">
-          <button class="button top-identity" type="button" data-action="identify"><span data-icon="scan"></span><span id="top-identity-label">账号登录</span></button>
+          <button class="button top-identity" type="button" data-action="identify" aria-haspopup="dialog"><span data-icon="scan"></span><span id="top-identity-label">访客</span></button>
         </div>
       </header>
       <main class="content" id="content" tabindex="-1"></main>
     </div>
   </div>
+  <button id="demo-launcher" class="demo-launcher" type="button" title="虚拟摄像头" aria-label="虚拟摄像头"
+    aria-controls="demo-panel" aria-expanded="false"><span data-icon="scan"></span></button>
+  <aside id="demo-panel" class="demo-panel" aria-labelledby="demo-title" hidden>
+    <header>
+      <h2 id="demo-title">虚拟摄像头</h2>
+      <button id="demo-collapse" class="icon-button" type="button" aria-label="收起演示面板"><span data-icon="close"></span></button>
+    </header>
+    <p id="demo-status" class="visually-hidden" role="status"></p>
+    <div class="demo-scenes" id="demo-scenes" role="group" aria-label="演示场景" tabindex="0"></div>
+    <p id="demo-error" class="demo-feedback" role="alert" hidden></p>
+    <p id="printer-replay-feedback" class="demo-feedback" role="status"></p>
+    <div class="demo-controls">
+      <button class="button" type="button" data-printer-replay="capture">采集打印机</button>
+      <button class="button" type="button" data-printer-replay="play">回放</button>
+      <button class="button" type="button" data-printer-replay="sample">内置素材</button>
+      <button class="button" type="button" data-printer-replay="export">导出</button>
+      <button class="button" type="button" data-printer-replay="import">导入</button>
+      <button id="demo-live" class="button" type="button" disabled>使用真实摄像头</button>
+    </div>
+  </aside>
   <button id="bambu-robot-launcher" class="button bambu-robot-launcher" type="button" data-action="toggle-bambu-robot" aria-controls="bambu-robot-panel" aria-expanded="false" hidden>
     <span data-icon="chat"></span>拓竹客服
   </button>

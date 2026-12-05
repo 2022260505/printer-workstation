@@ -4,25 +4,35 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checklist } from '../backend/print-risk.mjs';
-import { createRiskCoach } from '../backend/risk-coach.mjs';
+import { simulateDoorController } from '../backend/print-risk.mjs';
+import { assessWithModel, createLocalChat } from '../backend/risk-coach.mjs';
+import { generateQuiz } from '../backend/training.mjs';
 import { createUserRisk, openRiskStore } from '../backend/user-risk.mjs';
 
 const admin = { login: 'admin-lab', pin: '839274' };
 const student = { login: 'student', name: 'Student', pin: '694238' };
 const reviewer = { reviewerLogin: admin.login, reviewerPin: admin.pin };
 const plan = { material: 'PLA', kind: 'standard' };
-const checked = Object.keys(checklist);
+const checked = ['0', '1'];
 const idle = { connection: 'online', state: 'idle' };
 const active = { connection: 'online', state: 'busy',
   currentJob: { id: 'job-123', name: 'test model', status: 'printing' } };
 
-function fixture({ canTrack = true, coach } = {}) {
+function modelDecision({ operator }) {
+  return {
+    score: operator.trainingVerified ? (operator.completed ? 4 : 17) : 72,
+    level: operator.trainingVerified ? 'routine' : 'supervised',
+    reasons: ['演示模型依据历史作出评估'],
+    checks: ['确认材料', '观察首层'],
+  };
+}
+
+function fixture({ canTrack = true, assess = modelDecision, door = simulateDoorController(), quiz, presence } = {}) {
   let disk = { version: 1, users: [], records: [] };
   let now = Date.UTC(2026, 11, 4);
   let device = { key: 'PRINTER1', canTrack, snapshot: idle };
   const store = { read: () => structuredClone(disk), write: (next) => { disk = structuredClone(next); } };
-  const reload = () => createUserRisk({ store, readPrinter: async () => device, now: () => now, coach });
+  const reload = () => createUserRisk({ store, readPrinter: async () => device, now: () => now, assess, door, quiz, presence });
   const service = reload();
   service.bootstrap(admin.login, admin.pin);
   return {
@@ -34,6 +44,35 @@ function fixture({ canTrack = true, coach } = {}) {
     },
   };
 }
+
+test('the simulated door follows presence and checks without gating print registration', async () => {
+  let observed = { state: 'empty', people: 0, logins: [] };
+  const { request, service } = fixture({ presence: () => observed });
+  const device = { key: 'PRINTER1', snapshot: idle };
+  assert.equal(service.simulatedDoor(device).reason, '无人操作');
+  await request('login', admin);
+  const added = await request('add-user', { ...student, initialProficiency: '25-49' });
+  const member = added.users.find(({ login }) => login === student.login);
+  service.beginFaceEnrollment(member.id).finish();
+  await request('update-user', { id: member.id, active: true, trained: true });
+  await request('login', student);
+  const absentRisk = await request('prepare', plan);
+  const absent = await request('authorize', { id: absentRisk.id, checked });
+  assert.equal(service.simulatedDoor(device).locked, true);
+  await request('withdraw', { id: absent.records[0].id });
+  observed = { state: 'single', people: 1, logins: [student.login] };
+  assert.equal(service.simulatedDoor(device).reason, '待完成模型评估和打印前检查');
+  const risk = await request('prepare', plan);
+  assert.equal(service.simulatedDoor(device).locked, true);
+  await assert.rejects(request('authorize', { id: risk.id, checked: ['0'] }), /逐项/);
+  await request('authorize', { id: risk.id, checked });
+  assert.equal(service.simulatedDoor(device).locked, false);
+  observed = { state: 'empty', people: 0, logins: [] };
+  service.syncCamera();
+  assert.equal(service.simulatedDoor(device).reason, '无人操作');
+  observed = { state: 'single', people: 1, logins: [student.login] };
+  assert.equal(service.simulatedDoor(device).locked, true);
+});
 
 async function enroll(request, trained = false) {
   await request('login', admin);
@@ -84,11 +123,10 @@ test('supervised print requires complete checklist, separate reviewer and matchi
 });
 
 test('printer blocks and session expiry are independent of model and experience', async () => {
-  const { request, change, advance } = fixture({ coach: async () => { throw Error('timeout'); } });
+  const { request, change, advance } = fixture();
   await enroll(request, true);
   const risk = await request('prepare', plan);
-  assert.equal(risk.reminderSource, 'rules');
-  assert.deepEqual(new Set(risk.priorities), new Set(checked));
+  assert.equal(risk.source, 'llm');
   change(active);
   await assert.rejects(request('authorize', { id: risk.id, checked }), /在线、空闲/);
   assert.equal((await request('prepare', plan)).level, 'blocked');
@@ -104,7 +142,7 @@ test('Studio outcomes use separate administrator attestation and inform future s
   const { request, change } = fixture({ canTrack: false });
   await enroll(request, true);
   const risk = await request('prepare', plan);
-  assert.equal(risk.score, 25);
+  assert.equal(risk.score, 17);
   const registered = await request('authorize', { id: risk.id, checked });
   const [{ id }] = registered.records;
   change({ ...active, currentJob: { ...active.currentJob, id: null } });
@@ -115,25 +153,27 @@ test('Studio outcomes use separate administrator attestation and inform future s
   const review = await request('studio-result', { id, status: 'completed', ...reviewer });
   assert.ok(review.records[0].outcomeReviewerId);
   assert.equal(review.records[0].status, 'completed');
-  assert.equal((await request('prepare', plan)).score, 0);
+  assert.equal(review.records[0].memberRatingEvent.number, 1);
+  assert.equal(review.memberRating.pendingCount, 1);
+  assert.equal((await request('prepare', plan)).score, 4);
 });
 
 test('logout cancels an asynchronous assessment', async () => {
   let receive;
   const modelResponse = new Promise((resolve) => { receive = resolve; });
-  const { request } = fixture({ coach: () => modelResponse });
+  const { request } = fixture({ assess: () => modelResponse });
   await enroll(request);
   const inflight = request('prepare', plan);
   await request('logout');
-  receive(['material', 'firstLayer']);
+  receive(modelDecision({ operator: {} }));
   await assert.rejects(inflight, /已失效/);
   assert.equal((await request('view')).user, null);
 });
 
-test('risk coach sends only structured context, rejects non-loopback and invalid responses', async (t) => {
-  assert.throws(() => createRiskCoach('http://example.com/v1', 'coach'), /loopback/);
+test('risk assessment uses model judgment, incorporates device history, and fails closed on invalid output', async (t) => {
+  assert.throws(() => createLocalChat('http://example.com/v1', 'coach'), /loopback/);
   let payload;
-  let reply = '{"priorities":["plate","material"]}';
+  let reply = JSON.stringify({ level: 'blocked', score: 96, reasons: ['需要先排查设备故障'], checks: [] });
   const server = createServer(async (request, response) => {
     assert.equal(request.url, '/v1/chat/completions');
     const chunks = [];
@@ -143,17 +183,40 @@ test('risk coach sends only structured context, rejects non-loopback and invalid
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const coach = createRiskCoach(new URL('/v1', `http://127.0.0.1:${server.address().port}`), 'coach');
-  const { request } = fixture({ coach });
+  const assess = assessWithModel(createLocalChat(new URL('/v1', `http://127.0.0.1:${server.address().port}`), 'coach'));
+  const { request, change } = fixture({ assess });
   await enroll(request);
+  change({ ...idle, faults: ['HMS_0300_0100_0001_0007'] });
   const result = await request('prepare', plan);
-  assert.equal(result.reminderSource, 'llm');
-  assert.equal(result.level, 'supervised');
-  assert.deepEqual(result.priorities.slice(0, 2), ['plate', 'material']);
-  assert.deepEqual(Object.keys(JSON.parse(payload.messages[1].content)), ['memory', 'factors', 'context']);
+  assert.equal(result.source, 'llm');
+  assert.equal(result.level, 'blocked');
+  assert.equal(result.score, 96);
+  assert.equal(result.door.state, 'simulated');
+  await assert.rejects(request('authorize', { id: result.id, checked }), /失效/);
+  assert.equal(JSON.parse(payload.messages[1].content).device.history.alerts[0].code, 'HMS_0300_0100_0001_0007');
   assert.equal(JSON.stringify(payload).includes(student.login), false);
-  reply = '{"priorities":["printer","printer"]}';
-  assert.equal((await request('prepare', plan)).reminderSource, 'rules');
+  reply = '{"level":"routine"}';
+  await assert.rejects(request('prepare', plan), /暂不允许登记/);
+});
+
+test('demo questions hide the answer key and store only the current person’s score', async () => {
+  const questions = Array.from({ length: 3 }, (_, index) => ({
+    text: `题目 ${index + 1}`, choices: ['选项一', '选项二', '选项三'], correct: index, explanation: '参考培训要点。',
+  }));
+  const { request, service } = fixture({ quiz: () => generateQuiz(async () => JSON.stringify({ questions })) });
+  await enroll(request);
+  const quiz = await request('training-start');
+  assert.equal(quiz.questions.length, 3);
+  assert.equal(Object.hasOwn(quiz.questions[0], 'correct'), false);
+  const result = await request('training-submit', { id: quiz.id, answers: ['0', '1', '2'] });
+  assert.equal(result.score, 3);
+  await assert.rejects(request('training-submit', { id: quiz.id, answers: ['0', '1', '2'] }), /当前题目/);
+  assert.equal((await request('view')).user.trained, false);
+  assert.equal((await request('view')).quizResult.score, 3);
+  await request('logout');
+  assert.equal(service.assistantExperience('PRINTER1'), null);
+  assert.equal((await request('view')).user, null);
+  assert.equal((await request('login', admin)).quizResult, null);
 });
 
 test('encrypted store delegates persistence and rejects unreadable data', (t) => {

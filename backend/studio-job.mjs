@@ -40,13 +40,22 @@ $labels = @(for ($i = 0; $i -lt [Math]::Min($elements.Count, 48); $i++) {
   $current = $elements.Item($i).Current
   if (!$current.IsOffscreen -and $current.Name) { $current.Name.Trim() }
 })
-@{ labels = $labels } | ConvertTo-Json -Compress
+# Studio enables Printer Parts when its device monitor is connected.
+$parts = [System.Windows.Automation.Condition[]] @(
+  'Printer Parts', '打印机零件', '印表機零件' | ForEach-Object {
+    [System.Windows.Automation.PropertyCondition]::new($nameProperty, $_)
+  }
+)
+$statusPanel = $walker.GetParent($panel)
+$partsButton = $statusPanel.FindFirst($scope, [System.Windows.Automation.OrCondition]::new($parts))
+$deviceConnected = [bool]($partsButton -and !$partsButton.Current.IsOffscreen -and $partsButton.Current.IsEnabled)
+@{ labels = $labels; deviceConnected = $deviceConnected } | ConvertTo-Json -Compress
 `;
 
 const encodedReadJob = Buffer.from(READ_JOB, 'utf16le').toString('base64');
 const headingPattern = /^(Printing Progress|打印进度|列印進度)$/i;
 const noJob = /^(?:N\/A|--?|—|无任务|無任務|没有任务|沒有任務|No task)$/i;
-const layerPattern = /^(?:Layer|层数|層數)\s*[:：]?\s*(\d+)\s*\/\s*(\d+)$/i;
+const layerPattern = /^(?:Layer|层数?|層數?)\s*[:：]?\s*(\d+)\s*\/\s*(\d+)$/i;
 const durationPattern = /^[-−]\s*(?=\d)(?:(\d+)\s*(?:d|天)\s*)?(?:(\d+)\s*(?:h|小时|小時)\s*)?(?:(\d+)\s*(?:min|m|分钟|分鐘|分)\s*)?(?:(\d+)\s*(?:s|秒))?$/i;
 const statusPatterns = [
   [/^(Printing|打印中|列印中|Almost complete|即将完成|即將完成)$/i, 'busy', 'printing'],
@@ -65,7 +74,7 @@ function unavailable(reason) {
   };
 }
 
-export function parseStudioJob(labels) {
+export function parseStudioJob(labels, { deviceConnected = false } = {}) {
   if (!Array.isArray(labels)) return unavailable('studio_read_failed');
   const text = labels.filter((label) => typeof label === 'string')
     .map((label) => label.replaceAll('\0', '').trim()).filter(Boolean);
@@ -81,10 +90,13 @@ export function parseStudioJob(labels) {
     ?? details[progressIndex - 1];
   const progress = /^\d{1,3}$/.test(progressText ?? '') && Number(progressText) <= 100 ? Number(progressText) : null;
   const name = title && !noJob.test(title) ? title.slice(0, 500) : null;
+  const noTaskReported = !name && !rawState && progress === null && !layer && !remaining;
   const observedAt = new Date().toISOString();
 
   return {
-    source: 'bambu-studio', connection: 'online', reason: null, state, rawState,
+    source: 'bambu-studio', connection: 'online',
+    reason: noTaskReported ? (deviceConnected ? 'studio_connected_no_task' : 'studio_no_task_data') : null,
+    state, rawState,
     observedAt, expiresAt: null, temperatures: null,
     currentJob: name || status ? {
       id: null, name, status: status ?? 'unknown', progress,
@@ -111,7 +123,7 @@ export function createStudioMonitor() {
           windowsHide: true, signal: controller.signal, timeout: 2500, maxBuffer: 16_384,
         });
       const result = JSON.parse(stdout);
-      return result.reason ? unavailable(result.reason) : parseStudioJob(result.labels);
+      return result.reason ? unavailable(result.reason) : parseStudioJob(result.labels, result);
     } catch {
       return unavailable('studio_read_failed');
     }

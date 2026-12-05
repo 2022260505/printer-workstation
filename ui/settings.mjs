@@ -6,7 +6,9 @@ const markup = `<div class="settings-dialog">
     <label>API 密钥<input name="apiKey" type="password" maxlength="2048" autocomplete="new-password"></label>
     <label class="settings-checkbox" hidden><input name="removeKey" type="checkbox">移除已保存的密钥</label>
     <p class="settings-note">设置加密保存在这台电脑。选择远程 API 时，助手对话和答题所需的现场状态会发给该 API。</p>
-    <div class="settings-actions"><button type="submit" class="button primary" disabled>保存</button><span class="settings-note" role="status"></span></div>
+    <div class="settings-actions"><button type="submit" class="button primary" disabled>保存</button>
+      <button type="button" class="button" id="test-assistant-model" disabled>测试已保存的连接</button>
+      <span class="settings-note" role="status"></span></div>
   </form>
   <section class="settings-section" aria-labelledby="software-update-title">
     <h3 id="software-update-title">软件更新</h3>
@@ -19,7 +21,7 @@ const markup = `<div class="settings-dialog">
   </section>
 </div>`;
 
-export function mountSettings(workstation, showDialog) {
+export function mountSettings(workstation, showDialog, onSettings = () => {}) {
   if (!workstation?.getSettings) return;
   const launcher = document.querySelector('#settings-launcher');
   launcher.hidden = false;
@@ -56,6 +58,7 @@ export function mountSettings(workstation, showDialog) {
     renderUpdate(update);
     const form = document.querySelector('#assistant-settings');
     const save = form.querySelector('button[type="submit"]');
+    const test = form.querySelector('#test-assistant-model');
     const hint = form.querySelector('[role="status"]');
     function keyState(hasKey) {
       form.elements.apiKey.placeholder = hasKey ? '已保存，留空保留' : '可选';
@@ -66,6 +69,16 @@ export function mountSettings(workstation, showDialog) {
     });
     document.querySelector('#install-update').addEventListener('click', () => {
       void workstation.installUpdate().then(renderUpdate).catch(() => renderUpdate({ phase: 'error', message: '无法启动更新。' }));
+    });
+    test.addEventListener('click', async () => {
+      test.disabled = true;
+      hint.textContent = '正在请求模型…';
+      try {
+        const result = await workstation.testAssistantModel();
+        hint.textContent = result.ok ? '连接成功，模型已返回消息。' : result.error;
+      } catch {
+        hint.textContent = '连接测试未完成，请重试。';
+      } finally { test.disabled = false; }
     });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -78,6 +91,8 @@ export function mountSettings(workstation, showDialog) {
         form.elements.apiKey.value = '';
         form.elements.removeKey.checked = false;
         keyState(saved.hasKey);
+        test.disabled = false;
+        onSettings(saved);
         hint.textContent = '已保存，立即生效。';
       } catch (error) {
         hint.textContent = error.message;
@@ -90,6 +105,8 @@ export function mountSettings(workstation, showDialog) {
       form.elements.base.value = settings.base;
       form.elements.model.value = settings.model;
       keyState(settings.hasKey);
+      test.disabled = !settings.base || !settings.model;
+      onSettings(settings);
       hint.textContent = settings.error;
       save.disabled = false;
     } catch {

@@ -1,8 +1,11 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('workstation', {
   getVersion: () => ipcRenderer.invoke('workstation:get-version'),
+  inspectDemoScene: (input) => ipcRenderer.invoke('workstation:inspect-demo-scene', input),
+  printerReplay: (action) => ipcRenderer.invoke('workstation:printer-replay', action),
   userRisk: (action, payload) => ipcRenderer.invoke('workstation:user-risk', action, payload),
+  quickQuiz: (action, payload) => ipcRenderer.invoke('workstation:quick-quiz', action, payload),
   getPrinterStatus: () => ipcRenderer.invoke('workstation:get-printer-status'),
   getPrinterConnection: () => ipcRenderer.invoke('workstation:get-printer-connection'),
   getStudioPrinter: () => ipcRenderer.invoke('workstation:get-studio-printer'),
@@ -15,7 +18,17 @@ contextBridge.exposeInMainWorld('workstation', {
   onBambuRobotVisibility: (callback) =>
     ipcRenderer.on('workstation:bambu-robot-visibility', (_event, visible) => callback(visible)),
   sendAssistantMessage: (messages) => ipcRenderer.invoke('workstation:send-assistant-message', messages),
+  cancelAssistantMessage: (id) => ipcRenderer.invoke('workstation:cancel-assistant-message', id),
+  onAssistantProgress: (callback) => ipcRenderer.on('workstation:assistant-progress', (_event, value) => callback(value)),
+  stageChatFiles: (threadId, files) => ipcRenderer.invoke('workstation:stage-chat-files', threadId,
+    files.slice(0, 6).map((file) => webUtils ? webUtils.getPathForFile(file) : file.path)),
+  reviewVirtualEnrollment: (input) => ipcRenderer.invoke('workstation:review-virtual-enrollment', input),
+  assistantHistory: (action, owner, id, messages) =>
+    ipcRenderer.invoke('workstation:assistant-history', action, owner, id, messages),
+  commitMemberImport: (input) => ipcRenderer.invoke('workstation:commit-member-import', input),
+  memberEnrollment: (action, input) => ipcRenderer.invoke('workstation:member-enrollment', action, input),
   getSettings: () => ipcRenderer.invoke('workstation:get-settings'),
+  testAssistantModel: () => ipcRenderer.invoke('workstation:test-assistant-model'),
   saveSettings: (settings) => ipcRenderer.invoke('workstation:save-settings', settings),
   getUpdate: () => ipcRenderer.invoke('workstation:get-update'),
   checkUpdate: () => ipcRenderer.invoke('workstation:check-update'),

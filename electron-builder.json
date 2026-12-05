@@ -2,6 +2,11 @@
   "appId": "io.github.labmanager.workstation",
   "productName": "Lab Manager",
   "files": ["main.mjs", "preload.cjs", "release-channel.json", "backend/**/*", "ui/**/*"],
+  "asarUnpack": ["ui/demo-scenes.png", "ui/demo-members.png", "ui/demo-visitors.png"],
+  "extraResources": [
+    { "from": "vision", "to": "vision", "filter": ["identity_worker.py", "setup-models.ps1", "requirements.txt"] },
+    { "from": "resources/printer-replay-sample.labdemo", "to": "printer-replay-sample.labdemo" }
+  ],
   "win": {
     "target": [{ "target": "nsis", "arch": ["x64"] }],
     "signAndEditExecutable": false,

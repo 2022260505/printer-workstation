@@ -7,6 +7,9 @@ dist/
 *.key
 *.pfx
 *.p12
+/Lab Manager 便携版/
 assistant-settings.bin
 printer-connection.bin
 user-risk.bin
+__pycache__/
+templates.bin

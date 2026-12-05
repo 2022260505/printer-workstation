@@ -30,10 +30,24 @@ export function mergePrintReport(previous, update) {
     (previous.gcode_state === 'IDLE' || TERMINAL.has(previous.gcode_state));
   if (changedJob || restarted) {
     const { subtask_id, subtask_name, gcode_file, mc_percent, layer_num, total_layer_num,
-      mc_remaining_time, gcode_state, ...deviceFields } = previous;
+      mc_remaining_time, gcode_state, print_error, ...deviceFields } = previous;
     return { ...deviceFields, ...update };
   }
   return { ...previous, ...update };
+}
+
+const word = (value) => Number.isInteger(value) && value >= -2147483648 && value <= 4294967295
+  ? (value >>> 0).toString(16).toUpperCase().padStart(8, '0') : null;
+
+export function reportedFaults(report) {
+  const alerts = Array.isArray(report.hms) ? report.hms.slice(0, 32).flatMap((entry) => {
+    const attr = word(entry?.attr);
+    const code = word(entry?.code);
+    return attr && code && code !== '00000000' ? [`HMS_${(attr + code).match(/.{4}/g).join('_')}`] : [];
+  }) : [];
+  const printError = report.gcode_state === 'FAILED' ? word(report.print_error) : null;
+  if (printError && printError !== '00000000') alerts.push(`PRINT_${printError}`);
+  return [...new Set(alerts)].sort();
 }
 
 export function normalizePrintReport(report, observedAt) {
@@ -43,6 +57,7 @@ export function normalizePrintReport(report, observedAt) {
   return {
     state,
     rawState,
+    faults: reportedFaults(report),
     observedAt: new Date(observedAt).toISOString(),
     expiresAt: new Date(observedAt + STATUS_TTL_MS).toISOString(),
     temperatures: Object.fromEntries(['nozzle', 'bed', 'chamber'].map((name) => [name, {
@@ -146,6 +161,7 @@ export function createPrinterMonitor(env = process.env) {
         ...snapshot,
         state: stale ? 'unknown' : snapshot.state,
         currentJob: stale ? null : snapshot.currentJob,
+        faults: stale || observedAt === null || connection !== 'online' ? null : snapshot.faults,
         temperatures: stale || observedAt === null ? null : snapshot.temperatures,
         observedAt: observedAt === null ? null : snapshot.observedAt,
         expiresAt: observedAt === null ? null : snapshot.expiresAt,

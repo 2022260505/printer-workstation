@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { requestSignal } from './request-signal.mjs';
 
 const cardPath = '/.well-known/agent-card.json';
 const rpcPath = '/a2a';
@@ -95,14 +96,17 @@ export async function startAssistantA2A({ ask, port = 0, token = randomBytes(32)
       fail(-32602, 'Send 1–4000 characters without a task or context ID');
       return;
     }
+    const controller = new AbortController();
+    response.once('close', () => { if (!response.writableEnded) controller.abort(); });
     try {
-      const answer = await ask(text);
+      const answer = await ask(text, controller.signal);
+      if (controller.signal.aborted) return;
       respond(response, 200, {
         jsonrpc: '2.0', id,
         result: { message: { messageId: randomUUID(), role: 'ROLE_AGENT', parts: [{ text: answer }] } },
       });
     } catch (error) {
-      fail(-32000, error.message);
+      if (!controller.signal.aborted) fail(-32000, error.message);
     }
   });
   server.listen(port, '127.0.0.1');
@@ -111,7 +115,7 @@ export async function startAssistantA2A({ ask, port = 0, token = randomBytes(32)
 
   return {
     cardURL: new URL(cardPath, address).href,
-    async send(text) {
+    async send(text, { signal } = {}) {
       const response = await fetch(new URL(rpcPath, address), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: authorization.toString(), 'A2A-Version': '1.0' },
@@ -119,7 +123,7 @@ export async function startAssistantA2A({ ask, port = 0, token = randomBytes(32)
           jsonrpc: '2.0', id: randomUUID(), method: 'SendMessage',
           params: { message: { role: 'ROLE_USER', messageId: randomUUID(), parts: [{ text }] } },
         }),
-        signal: AbortSignal.timeout(105000),
+        signal: requestSignal(signal, 105000),
       });
       const data = await response.json();
       if (data.error) return { error: data.error.message };
@@ -127,7 +131,7 @@ export async function startAssistantA2A({ ask, port = 0, token = randomBytes(32)
     },
     close() {
       server.close();
-      server.closeAllConnections();
+      server.closeAllConnections?.();
     },
   };
 }

@@ -1,7 +1,8 @@
-import { shell, WebContentsView } from 'electron';
+import * as electron from 'electron';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const robotURL = 'https://support.bambulab.cn/liveChat/?from=5';
+const { BrowserView, shell, WebContentsView } = electron;
 const robotOrigin = new URL(robotURL).origin;
 
 function isRobotPage(url) {
@@ -57,7 +58,8 @@ export function createBambuRobot(window, partition, onVisibility) {
 
   function show() {
     if (visible) return;
-    window.contentView.addChildView(view);
+    if (WebContentsView) window.contentView.addChildView(view);
+    else window.addBrowserView(view);
     visible = true;
     resize();
     onVisibility(true);
@@ -65,14 +67,18 @@ export function createBambuRobot(window, partition, onVisibility) {
 
   function hide() {
     if (!visible) return;
-    if (!window.isDestroyed()) window.contentView.removeChildView(view);
+    if (!window.isDestroyed()) {
+      if (WebContentsView) window.contentView.removeChildView(view);
+      else window.removeBrowserView(view);
+    }
     visible = false;
     onVisibility(false);
   }
 
   async function open(reveal = true) {
     if (!view) {
-      view = new WebContentsView({
+      const View = WebContentsView ?? BrowserView;
+      view = new View({
         webPreferences: {
           partition,
           contextIsolation: true,
@@ -92,8 +98,17 @@ export function createBambuRobot(window, partition, onVisibility) {
       const restrictNavigation = (event) => {
         if (event.isMainFrame && !isRobotPage(event.url)) event.preventDefault();
       };
-      webContents.on('will-frame-navigate', restrictNavigation);
-      webContents.on('will-redirect', restrictNavigation);
+      if (WebContentsView) {
+        webContents.on('will-frame-navigate', restrictNavigation);
+        webContents.on('will-redirect', restrictNavigation);
+      } else {
+        webContents.on('will-navigate', (event, url) => {
+          if (!isRobotPage(url)) event.preventDefault();
+        });
+        webContents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+          if (isMainFrame && !isRobotPage(url)) event.preventDefault();
+        });
+      }
       webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       webContents.session.setPermissionCheckHandler(() => false);
       resize();
@@ -116,15 +131,17 @@ export function createBambuRobot(window, partition, onVisibility) {
     }]);
   }
 
-  async function ask(text) {
+  async function ask(text, signal) {
+    signal?.throwIfAborted();
     if (pending) throw new Error('拓竹助手正在处理上一条消息。');
     pending = true;
     let submitted = false;
     try {
       await open(false);
+      signal?.throwIfAborted();
       let before = await inspect();
       for (let attempt = 0; !before.ready && !before.busy && attempt < 5; attempt++) {
-        await delay(300);
+        await delay(300, undefined, { signal });
         before = await inspect();
       }
       if (!before.ready) {
@@ -133,6 +150,7 @@ export function createBambuRobot(window, partition, onVisibility) {
       }
       if (before.draft) throw new Error('官网输入框已有草稿，请在右侧处理后重试。');
       if (!await inspect('fill', text)) throw new Error('官网输入框暂时无法填写，请检查右侧页面。');
+      signal?.throwIfAborted();
       if (!await inspect('send', text)) throw new Error('官网发送按钮暂不可用，请在右侧检查已填写的问题。');
       submitted = true;
 
@@ -140,7 +158,7 @@ export function createBambuRobot(window, partition, onVisibility) {
       let previous = '';
       let unchangedSince = 0;
       while (Date.now() < deadline) {
-        await delay(350);
+        await delay(350, undefined, { signal });
         const current = await inspect();
         const fresh = current.replies.slice(before.replies.length);
         const answer = fresh.filter((reply) => reply.text).map((reply) => reply.text).join('\n\n');
@@ -153,6 +171,7 @@ export function createBambuRobot(window, partition, onVisibility) {
       }
       throw new Error('官网回复超时。');
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (submitted) throw new Error('问题已发到官网，但未能确认完整回复。');
       if (typeof error.message === 'string' && /[\u4e00-\u9fff]/.test(error.message)) throw error;
       throw new Error('无法打开或读取拓竹官网，请检查右侧页面及网络连接。');
@@ -165,7 +184,10 @@ export function createBambuRobot(window, partition, onVisibility) {
   function dispose() {
     window.off('resize', resize);
     hide();
-    if (view && !view.webContents.isDestroyed()) view.webContents.close();
+    if (view && !view.webContents.isDestroyed()) {
+      if (view.webContents.close) view.webContents.close();
+      else view.webContents.destroy();
+    }
     view = undefined;
   }
   return { open, hide, ask, dispose };
