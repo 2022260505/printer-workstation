@@ -7,7 +7,7 @@
 | 版本 | 下载 | 用途 |
 | --- | --- | --- |
 | 正式版（Windows 10/11 x64） | [正式版安装包](https://github.com/2022260505/printer-workstation/releases/tag/v0.1.37) | 自行配置真实设备、用户和模型，支持签名校验后的应用内更新。 |
-| 演示版（Windows 10/11 x64） | [课堂演示 ZIP](https://github.com/2022260505/printer-workstation/releases/tag/v0.1.37-demo) | 解压运行 `Lab Manager Demo.exe`，从左下角选择模拟身份和打印回放。可以离线体验值班记录查询和快问答。 |
+| 演示版（Windows 10/11 x64） | [课堂演示下载](https://github.com/2022260505/printer-workstation/releases/tag/v0.1.37-demo) | 用 7-Zip 解压下载包后运行 `Lab Manager Demo.exe`，从左下角选择模拟身份和打印回放。可以离线体验值班记录查询和快问答。 |
 
 演示版使用虚构任务、模拟身份和打印画面，不连接实际硬件，也不读取正式成员数据库。若另行填写模型 API，只有本次演示的聊天资料会发给所选模型。演示设置存于 `%APPDATA%\Lab Manager Demo`，正式版存于 `%APPDATA%\Lab Manager`。公开下载包不附带 API 密钥、用户档案或现场人脸素材。
 
