@@ -1,0 +1,27 @@
+{
+  "appId": "io.github.labmanager.workstation.demo",
+  "productName": "Lab Manager Demo",
+  "files": [
+    "main.mjs",
+    "preload.cjs",
+    "release-channel.json",
+    "backend/**/*",
+    "ui/**/*",
+    "!ui/demo-*.png"
+  ],
+  "extraResources": [
+    {
+      "from": "resources/printer-replay-sample.labdemo",
+      "to": "printer-replay-sample.labdemo"
+    }
+  ],
+  "win": {
+    "signAndEditExecutable": false
+  },
+  "extraMetadata": {
+    "labManagerEdition": "demo"
+  },
+  "directories": {
+    "output": "dist/release-demo"
+  }
+}

@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('workstation', {
   getVersion: () => ipcRenderer.invoke('workstation:get-version'),
+  getEdition: () => ipcRenderer.invoke('workstation:get-edition'),
   inspectDemoScene: (input) => ipcRenderer.invoke('workstation:inspect-demo-scene', input),
   printerReplay: (action) => ipcRenderer.invoke('workstation:printer-replay', action),
   userRisk: (action, payload) => ipcRenderer.invoke('workstation:user-risk', action, payload),

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { readdir } from 'node:fs/promises';
 import { randomInt, randomUUID } from 'node:crypto';
 import { isIPv4 } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createPrinterMonitor } from './backend/printer.mjs';
 import { createCameraCapture } from './backend/camera.mjs';
@@ -30,8 +30,13 @@ import { createChatFiles } from './backend/chat-files.mjs';
 import { openAssistantSettings } from './backend/assistant-settings.mjs';
 import { openAssistantHistory } from './backend/assistant-history.mjs';
 import { createUpdater } from './backend/update.mjs';
+import { fixtureScene } from './backend/demo-fixtures.mjs';
 import { capturePrinterReplay, readPrinterReplay, savePrinterReplay } from './backend/printer-replay.mjs';
 
+const edition = !app.isPackaged ? 'development' :
+  JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).labManagerEdition === 'demo' ? 'demo' : 'release';
+const demoEdition = edition === 'demo';
+const formalEdition = edition === 'release';
 const uiFile = fileURLToPath(new URL('./ui/index.html', import.meta.url));
 let printer;
 let camera;
@@ -104,8 +109,10 @@ const bundledFfmpeg = join(process.resourcesPath ?? '', 'ffmpeg', 'ffmpeg.exe');
 const defaultFfmpeg = process.env.PRINTER_FFMPEG || (portable && existsSync(bundledFfmpeg) ? bundledFfmpeg : undefined);
 
 if (process.platform === 'win32') {
-  let dataDirectory = portable ? join(portableDirectory, legacyWindows ? 'Data-Win7' : 'Data')
+  let dataDirectory = demoEdition ? join(app.getPath('appData'), 'Lab Manager Demo') : portable ? join(portableDirectory, legacyWindows ? 'Data-Win7' : 'Data')
     : join(app.getPath('appData'), 'Lab Manager');
+  const override = app.commandLine.getSwitchValue('user-data-dir');
+  if (override) dataDirectory = resolve(override);
   try { mkdirSync(dataDirectory, { recursive: true }); }
   catch (error) {
     if (!portable) throw error;
@@ -206,8 +213,8 @@ function openWindow() {
       }),
     ]));
   }
-  resetWebsites();
-  robotPanel = {
+  if (!demoEdition) resetWebsites();
+  robotPanel = demoEdition ? undefined : {
     open: (mode) => websites[mode].open(),
     hide: () => websites[activePanel]?.hide(),
     ask: (text, signal) => websites.consult.ask(text, signal),
@@ -215,11 +222,11 @@ function openWindow() {
   };
   window.webContents.on('render-process-gone', () => {
     userRisk?.resetSession();
-    resetWebsites();
+    if (!demoEdition) resetWebsites();
   });
   window.on('closed', () => {
     identityRevision++;
-    for (const website of Object.values(websites)) website.dispose();
+    for (const website of Object.values(websites ?? {})) website.dispose();
     robotPanel = undefined;
     userRisk?.resetSession();
   });
@@ -236,9 +243,15 @@ function handleWorkstationRequest(channel, handler, passSender = false) {
 }
 
 handleWorkstationRequest('get-version', () => app.getVersion());
+handleWorkstationRequest('get-edition', () => edition);
 handleWorkstationRequest('inspect-demo-scene', async (input) => {
   demoScan?.abort();
   if (!input) return { cancelled: true };
+  if (formalEdition) return { error: '虚拟身份场景只在演示版提供。' };
+  if (demoEdition) {
+    try { return fixtureScene(input); }
+    catch (error) { return { error: error.message }; }
+  }
   const revision = new AbortController();
   demoScan = revision;
   try {
@@ -253,6 +266,7 @@ handleWorkstationRequest('inspect-demo-scene', async (input) => {
   finally { if (demoScan === revision) demoScan = undefined; }
 });
 async function readRiskPrinter() {
+  if (demoEdition) return { key: null, canTrack: false, snapshot: { connection: 'unconfigured' } };
   const monitor = printer;
   const device = activeDevice;
   const studio = device?.mode === 'studio';
@@ -278,6 +292,7 @@ handleWorkstationRequest('get-printer-status', async () => {
 handleWorkstationRequest('printer-replay', async (action) => {
   const path = join(app.getPath('userData'), 'printer-replay.labdemo');
   const readPreferredReplay = async () => {
+    if (demoEdition) return readPrinterReplay(sampleReplayPath);
     try { return await readPrinterReplay(path); }
     catch {
       if (legacyWindows) {
@@ -294,6 +309,8 @@ handleWorkstationRequest('printer-replay', async (action) => {
   if (replayBusy) return { error: '正在处理打印机回放包。' };
   replayBusy = true;
   try {
+    if (demoEdition && !['play', 'sample'].includes(action)) return { error: '演示版只播放内置模拟素材。' };
+    if (formalEdition && action === 'sample') return { error: '内置素材只在演示版提供。' };
     if (action === 'capture') {
       const input = camera;
       const monitor = printer;
@@ -372,6 +389,7 @@ async function enrollMemberFace(input) {
 }
 
 handleWorkstationRequest('user-risk', async (action, input) => {
+  if (demoEdition) return action === 'view' ? { value: { user: null, records: [], users: [], organizations: [] } } : { error: '演示版不访问正式成员档案。' };
   if (!userRisk) return { error: '用户档案不可用，请联系管理员检查本机存储。' };
   try {
     syncIdentity();
@@ -441,6 +459,7 @@ function virtualQuizActor(id, trained) {
 handleWorkstationRequest('quick-quiz', async (action, input) => {
   try {
     const { mode, actorId, id, focus, questionId, answer, trained } = input ?? {};
+    if ((demoEdition && mode !== 'virtual') || (formalEdition && mode === 'virtual')) throw new Error('当前版本不支持该身份。');
     if (!['virtual', 'live'].includes(mode) || typeof actorId !== 'string' || !/^[a-z0-9-]{3,60}$/.test(actorId) ||
         (action !== 'context' && (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)))) {
       throw new Error('快问答会话无效。');
@@ -470,16 +489,25 @@ function syncIdentity() {
   activeUserId = next;
   resetIdentityContext();
 }
-handleWorkstationRequest('get-printer-connection', () => activeDevice);
+function canConfigureStation() {
+  if (!formalEdition) return true;
+  syncIdentity();
+  return userRisk?.view()?.user?.role === 'owner';
+}
+
+handleWorkstationRequest('get-printer-connection', () => canConfigureStation() ? activeDevice : null);
 handleWorkstationRequest('get-studio-printer', () => {
+  if (demoEdition || !canConfigureStation()) return { serial: null, hasCameraDescriptor: false };
   const studio = readStudioDevice();
   return { serial: studio.serial, hasCameraDescriptor: Boolean(studio.cameraSdp) };
 });
 handleWorkstationRequest('discover-printers', () => {
+  if (demoEdition || !canConfigureStation()) return [];
   discovery ??= discoverPrinters().finally(() => { discovery = undefined; });
   return discovery;
 });
 handleWorkstationRequest('connect-printer', (input) => {
+  if (demoEdition || !canConfigureStation()) return { ok: false };
   const config = printerConfig(input);
   if (!config) return { ok: false };
   let saved = false;
@@ -501,9 +529,9 @@ handleWorkstationRequest('get-camera-frame', (afterFrameId) => {
   if (afterFrameId !== null && (!Number.isSafeInteger(afterFrameId) || afterFrameId < 1)) {
     throw new Error('Invalid frame ID');
   }
-  return camera.getFrame(afterFrameId);
+  return demoEdition ? { state: 'unconfigured' } : camera.getFrame(afterFrameId);
 });
-handleWorkstationRequest('release-camera', () => camera.close());
+handleWorkstationRequest('release-camera', () => camera?.close());
 handleWorkstationRequest('open-bambu-robot', async (mode) => {
   try {
     await robotPanel.open(mode === 'consult' ? 'consult' : 'direct');
@@ -515,14 +543,16 @@ handleWorkstationRequest('open-bambu-robot', async (mode) => {
 handleWorkstationRequest('hide-bambu-robot', () => robotPanel?.hide());
 function settingsView() {
   return {
-    base: settings?.base ?? process.env.WORKSTATION_ASSISTANT_LLM_URL ?? process.env.WORKSTATION_RISK_LLM_URL ?? '',
-    model: settings?.model ?? process.env.WORKSTATION_ASSISTANT_LLM_MODEL ?? process.env.WORKSTATION_RISK_LLM_MODEL ?? '',
+    base: settings?.base ?? (demoEdition ? '' : process.env.WORKSTATION_ASSISTANT_LLM_URL ?? process.env.WORKSTATION_RISK_LLM_URL ?? ''),
+    model: settings?.model ?? (demoEdition ? '' : process.env.WORKSTATION_ASSISTANT_LLM_MODEL ?? process.env.WORKSTATION_RISK_LLM_MODEL ?? ''),
     hasKey: Boolean(settings?.apiKey),
     error: settingsError,
   };
 }
-handleWorkstationRequest('get-settings', () => settingsView());
+const settingsDenied = () => ({ error: '请使用最高管理员账号管理工作站设置。' });
+handleWorkstationRequest('get-settings', () => canConfigureStation() ? settingsView() : settingsDenied());
 handleWorkstationRequest('test-assistant-model', async () => {
+  if (!canConfigureStation()) return settingsDenied();
   if (settingsError) return { error: settingsError };
   try {
     const model = configuredAssistantModel();
@@ -532,6 +562,7 @@ handleWorkstationRequest('test-assistant-model', async () => {
   } catch (error) { return { error: modelFailureMessage(error) }; }
 });
 handleWorkstationRequest('save-settings', (input) => {
+  if (!canConfigureStation()) return settingsDenied();
   try {
     settings = settingsStore.write(input, settings);
     settingsError = '';
@@ -576,6 +607,7 @@ handleWorkstationRequest('stage-chat-files', async (sender, threadId, paths) => 
 
 handleWorkstationRequest('review-virtual-enrollment', async (input) => {
   try {
+    if (formalEdition) throw new Error('演示录入只在演示版提供。');
     const view = input?.view;
     if (!['owner', 'admin'].includes(view?.user?.role) || !Array.isArray(view.users) || view.users.length > 100 ||
         !Array.isArray(view.organizations) || view.organizations.length > 50) throw new Error('当前虚拟成员草稿无效。');
@@ -621,7 +653,7 @@ handleWorkstationRequest('send-assistant-message', async (sender, input) => {
   syncIdentity();
   const controller = new AbortController();
   assistantRequests.set(key, controller);
-  const publicOnly = input?.scope === 'public';
+  const publicOnly = demoEdition || input?.scope === 'public';
   const revision = identityRevision;
   const sameContext = () => {
     syncIdentity();
@@ -633,15 +665,15 @@ handleWorkstationRequest('send-assistant-message', async (sender, input) => {
   const question = messages.at(-1).content;
   const threadKey = enrollmentKey(sender, input?.threadId);
   try {
+    const view = publicOnly ? null : userRisk?.view();
+    const manager = ['admin', 'owner'].includes(view?.user?.role);
     let attachments;
     if (input?.attachmentIds?.length) {
       if (!threadKey) return { error: '附件会话无效。' };
-      try { attachments = await chatFiles.read(threadKey, input.attachmentIds); }
+      try { attachments = await chatFiles.read(threadKey, input.attachmentIds, { keepImagesLocal: manager || (publicOnly && !formalEdition) }); }
       catch (error) { return { error: error.code ? '附件无法读取，请重新选择。' : error.message }; }
       if (!sameContext()) return { error: '当前会话已变化，请重新发送。' };
     }
-    const view = publicOnly ? null : userRisk?.view();
-    const manager = ['admin', 'owner'].includes(view?.user?.role);
     const prepareImport = async () => {
       if (!sameContext()) return { error: '管理员身份已变更，请重新发送。' };
       memberImportDraft = undefined;
@@ -665,7 +697,7 @@ handleWorkstationRequest('send-assistant-message', async (sender, input) => {
     }
     const result = await localAssistant[publicOnly ? 'public' : 'member'](messages, {
       isCurrent: sameContext, signal: controller.signal, publish, skipLocal: input?.guided === true || Boolean(attachments), attachments,
-      ...((manager || publicOnly) && {
+      ...((manager || (publicOnly && !formalEdition)) && {
         ...(!publicOnly && (!attachments || attachments.documents.length) && { draftImport: prepareImport }),
         ...(!publicOnly && !attachments && { directory: (kind) => {
           if (!sameContext()) throw new Error('管理员身份已变化。');
@@ -674,18 +706,25 @@ handleWorkstationRequest('send-assistant-message', async (sender, input) => {
             : { members: scoped.users.filter(({ manageable }) => manageable).slice(0, 40)
               .map(({ name, login, active, trained }) => ({ name, login, active, trained })) };
         } }),
-        ...(threadKey && !attachments && { collect: async ({ name } = {}) => {
+        ...(threadKey && !attachments?.documents.length && !attachments?.images.length && { collect: async ({ name } = {}) => {
           if (!sameContext()) throw new Error('管理员身份已变化。');
-          if (publicOnly) return { reply: '请补充成员资料。', enrollment: { step: 'collect', photoCount: 0 }, prefill: name && question.includes(name) ? { name } : {} };
+          const photoCount = attachments?.localPhotoCount ?? 0;
+          if (publicOnly) return { reply: '请补充成员资料。', enrollment: { step: 'collect', photoCount }, prefill: name && question.includes(name) ? { name } : {} };
+          const photos = photoCount ? await chatFiles.photoPaths(threadKey, input.attachmentIds) : null;
           let prefill = name && question.includes(name) ? { name } : {};
           try { prefill = { ...prefill, ...await extractMemberEnrollment(configuredAssistantModel(), question, view) }; }
           catch { /* An editable draft is still useful with no prefill. */ }
+          if (!sameContext()) throw new Error('管理员身份已变化。');
+          if (photos) await memberEnrollment.photos(threadKey, photos);
           if (!sameContext()) throw new Error('管理员身份已变化。');
           return memberEnrollment.start(threadKey, prefill);
         } }),
       }),
     });
     if (controller.signal.aborted) return { cancelled: true };
+    if (attachments?.localPhotoCount && !result.enrollment && result.reply) {
+      result.notice = [result.notice, '图片保留在本机，未传给模型。如需录入，可在成员表单中选择照片。'].filter(Boolean).join(' ');
+    }
     return sameContext() ? result : { error: '当前身份已变化，请重新发送。' };
   } catch {
     if (controller.signal.aborted) return { cancelled: true };
@@ -816,12 +855,9 @@ function configureAssistant() {
   };
 }
 
-async function start() {
+async function startLiveServices() {
   const explicit = process.env.BAMBU_HOST && process.env.BAMBU_SERIAL && process.env.BAMBU_ACCESS_CODE;
   configurePrinter(explicit ? null : loadPrinterConfig());
-  settingsStore = openAssistantSettings(join(app.getPath('userData'), 'assistant-settings.bin'), safeStorage);
-  try { settings = settingsStore.read(); }
-  catch (error) { settingsError = error.message; }
   try {
     if (!safeStorage.isEncryptionAvailable() ||
         (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
@@ -873,7 +909,6 @@ async function start() {
     try { officialA2A = await startAssistantA2A({ ask }); }
     catch (fallbackError) { console.error('Unable to start the private A2A endpoint', fallbackError.message); }
   }
-  configureAssistant();
   const vision = visionOptions();
   let cameraIndex = process.env.WORKSTATION_IDENTITY_CAMERA;
   if (cameraIndex === undefined) {
@@ -885,11 +920,19 @@ async function start() {
     stopIdentity = startIdentityMonitor({ ...vision, camera: cameraIndex, presence });
   }
   identityTimer = setInterval(syncIdentity, 500);
+}
+
+async function start() {
+  settingsStore = openAssistantSettings(join(app.getPath('userData'), demoEdition ? 'demo-assistant-settings.bin' : 'assistant-settings.bin'), safeStorage);
+  try { settings = settingsStore.read(); }
+  catch (error) { settingsError = error.message; }
+  if (!demoEdition) await startLiveServices();
+  configureAssistant();
   const channel = JSON.parse(readFileSync(fileURLToPath(new URL('./release-channel.json', import.meta.url)), 'utf8'));
   updater = createUpdater({
     channel,
     version: app.getVersion(),
-    enabled: app.isPackaged && !portable && process.platform === 'win32' && process.arch === 'x64',
+    enabled: formalEdition && !portable && process.platform === 'win32' && process.arch === 'x64',
     notify: (state) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.webContents.isDestroyed()) window.webContents.send('workstation:update-state', state);

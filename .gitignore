@@ -13,3 +13,13 @@ printer-connection.bin
 user-risk.bin
 __pycache__/
 templates.bin
+
+# Local workstation data and optional portrait assets must not enter public releases.
+/Data/
+/Data-Win7/
+*.sqlite3
+*.sqlite3-*
+/Lab Manager 便携版.zip
+/ui/demo-members.png
+/ui/demo-scenes.png
+/ui/demo-visitors.png

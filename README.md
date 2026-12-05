@@ -2,17 +2,26 @@
 
 运行在 3D 打印机旁的 Windows 电脑上。当前版本提供运行总览、任务历史、用户状态和管理中心。页面采用左侧导航与圆角卡片布局。
 
-## Windows 安装与设置
+## Windows 下载
 
-从 [GitHub Releases](https://github.com/2022260505/printer-workstation/releases/latest) 下载 `Lab-Manager-Setup-<版本>-x64.exe`，双击安装后从开始菜单打开 **Lab Manager**。
+| 版本 | 下载 | 用途 |
+| --- | --- | --- |
+| 正式版（Windows 10/11 x64） | [正式版安装包](https://github.com/2022260505/printer-workstation/releases/tag/v0.1.37) | 自行配置真实设备、用户和模型，支持签名校验后的应用内更新。 |
+| 演示版（Windows 10/11 x64） | [课堂演示 ZIP](https://github.com/2022260505/printer-workstation/releases/tag/v0.1.37-demo) | 解压运行 `Lab Manager Demo.exe`，从左下角选择模拟身份和打印回放。可以离线体验值班记录查询和快问答。 |
 
-左上角版本号旁的齿轮打开设置。填写兼容 OpenAI `/chat/completions` 的 API 地址和模型名称，有鉴权时填写密钥。回环地址可使用 HTTP，远程地址使用 HTTPS。保存后立即应用到首页助手。更新和重装沿用当前 Windows 账户的 `%APPDATA%\Lab Manager`，其中 API 设置、打印机连接和用户档案均由系统加密保存。密钥字段留空会保留同一 API 地址的旧密钥。
+演示版使用虚构任务、模拟身份和打印画面，不连接实际硬件，也不读取正式成员数据库。若另行填写模型 API，只有本次演示的聊天资料会发给所选模型。演示设置存于 `%APPDATA%\Lab Manager Demo`，正式版存于 `%APPDATA%\Lab Manager`。公开下载包不附带 API 密钥、用户档案或现场人脸素材。
 
-安装版启动时及运行期间每 15 分钟检查一次正式 Release。发现更新时齿轮显示提示，进入设置可下载整个安装包。应用验证 Ed25519 签名、大小及 SHA-256 后才启动安装并重新打开。
+正式版首次打开时，从右上角创建最高管理员，然后在「打印机管理」配置设备，在齿轮处配置兼容 `/chat/completions` 的模型 API。新增成员的语言指令需要模型支持工具调用。启用实时画面请安装 FFmpeg 并加入 PATH。启用本机人脸识别请安装 Python 依赖和识别模型：
 
-## 本地启动
+```powershell
+$vision = Join-Path $env:LOCALAPPDATA 'Programs/Lab Manager/resources/vision'
+python -m pip install -r (Join-Path $vision 'requirements.txt')
+& (Join-Path $vision 'setup-models.ps1') -Camera 0
+```
 
-Windows 便携版解压后打开 `Lab Manager.exe`，运行时的数据保存到同目录的 `Data`。便携版附带识别模型、Python、FFmpeg、虚拟摄像头成员及可回放的真机采样。可以用本机开发环境运行 `scripts/package-portable.ps1 -PythonDirectory <已安装视觉依赖的独立Python目录>` 生成 ZIP。真实账号档案和密钥仍依照当前 Windows 账户加密。
+如安装位置不同，请将 `$vision` 指向安装目录中的 `resources/vision`。配置后重启应用。正式版每 15 分钟检查更新，下载后验证 Ed25519 签名、文件大小和 SHA-256。更新和重装会沿用原有正式版数据。
+
+## 本地开发
 
 工作站聊天会在侧栏保留会话，模型回答可逐段显示，也可停止生成。左下角切换身份摄像头或打印机回放后，设备问答仍可使用同一个模型接口。设置中的「测试已保存的连接」会向所选模型发送一句简短测试，并显示鉴权、接口或网络问题。需要厂商资料时，助手可以通过独立的官网会话查询并整理结果。
 
@@ -27,24 +36,18 @@ npm.cmd start
 
 ## 发布 Windows 版本
 
-更新 `package.json` 与锁文件的正式版本号，提交并推送源码，再在持有发布签名密钥的电脑上执行以下命令。此处以 `0.1.7` 为例。
+使用 Node.js 22 或更新版本。构建两个版本前先运行 `npm.cmd ci`、`npm.cmd run check` 和 `npm.cmd test`。
 
-```powershell
-npm.cmd ci
-npm.cmd run check
-npm.cmd test
-npm.cmd run dist:win
-npm.cmd run sign:release -- dist/Lab-Manager-Setup-0.1.7-x64.exe
-gh release create v0.1.7 dist/Lab-Manager-Setup-0.1.7-x64.exe dist/lab-manager-update.json --repo 2022260505/printer-workstation --title 'Lab Manager v0.1.7' --generate-notes
-```
+- 正式版运行 `npm.cmd run dist:win`，然后以 `npm.cmd run sign:release -- dist/Lab-Manager-Setup-<版本>-x64.exe` 生成已签名更新清单。将安装包和 `lab-manager-update.json` 上传到同名称的正式标签 `v<版本>`。
+- 演示版运行 `./scripts/package-demo.ps1`。只上传脚本生成的 ZIP 到 `v<版本>-demo`，标为预发布，不覆盖正式更新频道。
 
-签名时使用发布电脑上保存的私钥，默认位置为 `%LOCALAPPDATA%\LabManagerRelease\ed25519.pem`，也可通过 `LAB_MANAGER_SIGNING_KEY` 指定路径。请保管原私钥并离线备份。客户端只内置公钥，后续 Release 继续使用同一私钥签名。Release 上传完整 EXE 和签名后的 JSON 即可。
+发布私钥默认位于 `%LOCALAPPDATA%\LabManagerRelease\ed25519.pem`，或以 `LAB_MANAGER_SIGNING_KEY` 指定私有路径。私钥和启动后生成的数据都保留在发布电脑。
 
 运行总览显示实时画面、打印机状态和当前任务。未配置设备时，显示打印机「未配置」和摄像头「未接入」。个人打印记录需要登录后查看。
 
 ## 用户管理与打印前检查
 
-首次部署时，在启动前为最高管理员 `print-admin` 设置 6–12 位数字 PIN。可通过 `WORKSTATION_ADMIN_LOGIN` 指定其他账号。已有档案升级时，会将指定的可用管理员升为最高管理员，未指定时优先沿用默认管理员账号，再按原档案顺序选第一位启用的管理员。
+首次部署时，从应用右上角创建最高管理员并设置 6–12 位数字 PIN。也可以在启动前用环境变量为 `print-admin` 设置初始 PIN。可通过 `WORKSTATION_ADMIN_LOGIN` 指定其他账号。已有档案升级时，会将指定的可用管理员升为最高管理员，未指定时优先沿用默认管理员账号，再按原档案顺序选第一位启用的管理员。
 
 ```powershell
 $env:WORKSTATION_ADMIN_PIN = Read-Host '初始管理员 PIN' -MaskInput
@@ -79,7 +82,7 @@ try { npm.cmd start } finally { Remove-Item Env:WORKSTATION_ADMIN_PIN -ErrorActi
 
 ### 后台识别摄像头
 
-左下角的「虚拟摄像头」以四列滚动网格显示空场、演示成员、两位未录入访客和三组双人场景（管理员与访客、两位访客、管理员与新手）。场景图像送入现场识别使用的 YOLOX、YuNet 和 SFace，按相同的帧间隔运行三帧并比对演示成员头像。单人匹配后右上角显示演示身份，多人场景可从已匹配的成员中选择操作者。收起小窗会保留演示状态，点击「恢复现场识别」退出演示。管理员匹配后可进入演示成员管理，新增或保存演示成员时输入 `admin`。演示资料仅在本次运行中保留。 从公开仓库检出时，虚拟摄像头的内置场景需要另外在 `ui` 下提供获准使用的 `demo-scenes.png`、`demo-members.png` 和 `demo-visitors.png` 素材。打印机状态和实时画面在演示期间仍照常显示。
+左下角的「虚拟摄像头」以四列滚动网格显示空场、演示成员、两位未录入访客和三组双人场景（管理员与访客、两位访客、管理员与新手）。场景图像送入现场识别使用的 YOLOX、YuNet 和 SFace，按相同的帧间隔运行三帧并比对演示成员头像。单人匹配后右上角显示演示身份，多人场景可从已匹配的成员中选择操作者。收起小窗会保留演示状态，点击「恢复现场识别」退出演示。管理员匹配后可进入演示成员管理，新增或保存演示成员时输入 `admin`。演示资料仅在本次运行中保留。 以上是开发模式的视觉测试功能，需要另外在 `ui` 下提供获准使用的 `demo-scenes.png`、`demo-members.png` 和 `demo-visitors.png` 素材。公开演示版改用模拟场景和素材，不运行该视觉测试。
 
 虚拟摄像头面板左下角的「采集打印机」会保存约 9 秒的打印机摄像头帧和同期设备状态。总览有画面时即可采集，采集时可在打印中保存进度和任务数据。点「回放」在总览同时播放画面与任务状态。把导出的 `.labdemo` 文件拷到另一台装有 Lab Manager 的电脑，点击「导入」即可离线回放。回放数据只用于总览展示。
 

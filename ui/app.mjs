@@ -16,6 +16,9 @@ import { mountPrinterReplay } from './printer-replay.mjs';
 import { demoTaskRecords, virtualCameraReply } from './demo-history.mjs';
 import { asksPrinterStatus, printerStatusReply } from '../backend/workstation-assistant.mjs';
 
+const edition = await globalThis.workstation?.getEdition().catch(() => 'development') ?? 'development';
+const demoEdition = edition === 'demo';
+const formalEdition = edition === 'release';
 const titles = { overview: '运行总览', chat: '工作站聊天', history: '任务历史', identity: '用户状态', printers: '打印机管理', admin: '管理中心' };
 const statusLabels = {
   preparing: '准备中', printing: '打印中', paused: '已暂停',
@@ -47,7 +50,7 @@ const dialogContent = document.querySelector('#dialog-content');
 const announcement = document.querySelector('#announcement');
 const nav = [...document.querySelectorAll('nav [data-page]')];
 const chatGallery = mountChatGallery();
-let demo = null;
+let demo = demoEdition ? { scene: 'empty', stage: 'empty', members: [] } : null;
 let demoActor = null;
 let demoFeedback = '';
 let arrival = { key: null, shown: false, result: null, flow: null, context: null };
@@ -98,7 +101,16 @@ const refreshDemoScenes = mountSceneDemo((next) => {
   syncChatSession();
   if (dialog.open) dialog.close();
   renderDemoIdentity();
-}, scheduleArrivalQuiz, () => demoUsers);
+}, scheduleArrivalQuiz, () => demoUsers, edition);
+if (demoEdition) {
+  document.querySelector('.brand strong').textContent = 'Lab Manager 演示版';
+  document.querySelector('nav [data-page=printers]').hidden = true;
+  syncChatSession();
+}
+if (demoEdition || formalEdition) {
+  const actions = demoEdition ? ['capture', 'export', 'import'] : ['sample'];
+  for (const action of actions) document.querySelector(`[data-printer-replay=${action}]`).hidden = true;
+}
 mountPrinterReplay((replay) => {
   const modeChanged = Boolean(replay) !== Boolean(state.printerReplay);
   state.printerReplay = replay;
@@ -162,7 +174,7 @@ function renderCamera() {
   }
   const canRetry = camera.state === 'error' || camera.state === 'reconnecting';
   const retry = canRetry ? button('重试', { action: 'retry-camera' }) : '';
-  const sample = ['disconnected', 'error', 'reconnecting'].includes(camera.state)
+  const sample = !formalEdition && ['disconnected', 'error', 'reconnecting'].includes(camera.state)
     ? button('播放内置素材', { action: 'sample-printer-replay' }) : '';
   const studio = state.printer.source === 'bambu-studio';
   let message = camera.state === 'disconnected' ? '等待摄像头画面' : label;
@@ -984,7 +996,9 @@ function adminPage() {
       </section></div></div>`;
 }
 
-const pages = { overview: overviewPage, chat: chatPage, history: historyPage, identity: identityPage, printers: printerManagementPage, admin: adminPage };
+const pages = { overview: overviewPage, chat: chatPage, history: historyPage, identity: identityPage, printers: () => formalEdition && role() !== 'owner'
+  ? `<section class="card">${cardHeader('打印机配置')}<p>请先用最高管理员账号登录。</p></section>`
+  : printerManagementPage(), admin: adminPage };
 
 function renderPage() {
   const { page } = state;
@@ -1011,6 +1025,7 @@ function renderPage() {
 }
 
 function go(page) {
+  if (demoEdition && page === 'printers') return;
   state.page = page;
   renderPage();
   document.querySelector('#workspace').scrollTop = 0;
@@ -1602,6 +1617,7 @@ async function sendChat(text, { guided = false } = {}) {
       if (answer.importDraft) chat.importDraft = answer.importDraft;
       if (answer.enrollment) {
         updateEnrollment(chat, answer);
+        if (answer.enrollment.photoCount && photos.length === attachmentBatch.length && photos.length) chat.enrollment.attachments = photos;
         if (demo && canOpenAdmin()) {
           const plan = await globalThis.workstation.reviewVirtualEnrollment({ action: 'details', text, view: { user: { role: role() }, organizations: visibleOrganizations(), users: visibleMembers().map(({ login }) => ({ login })) } });
           if (session !== chats || chat.requestId !== id) return;
@@ -1788,7 +1804,7 @@ globalThis.workstation?.onAssistantProgress?.(({ id, phase, text }) => {
   state.chat.progress = { phase, text };
   renderChatProgress(state.chat);
 });
-robotLauncher.hidden = !globalThis.workstation?.openBambuRobot;
+robotLauncher.hidden = demoEdition || !globalThis.workstation?.openBambuRobot;
 globalThis.workstation?.onBambuRobotVisibility((mode) => {
   document.querySelector('#bambu-robot-panel').hidden = !mode;
   document.querySelector('#bambu-robot-title').textContent = mode === 'consult' ? '拓竹官网 · 工作站咨询' : '拓竹官网聊天';
@@ -1797,7 +1813,7 @@ globalThis.workstation?.onBambuRobotVisibility((mode) => {
 });
 renderPage();
 globalThis.workstation?.getVersion().then((version) => {
-  document.querySelector('#version').textContent = `v${version}`;
+  document.querySelector('#version').textContent = `v${version}${demoEdition ? ' · 演示' : ''}`;
 }).catch(console.error);
 
 let pageActive = true;
@@ -1880,6 +1896,12 @@ async function refreshIdentity() {
   }
   if (pageActive) identityRefreshTimer = setTimeout(refreshIdentity, 850);
 }
-void refreshIdentity();
-void refreshPrinter();
-void connectCamera();
+if (demoEdition) {
+  state.camera = { state: 'disconnected' };
+  state.printer = { connection: 'unconfigured' };
+  renderPage();
+} else {
+  void refreshIdentity();
+  void refreshPrinter();
+  void connectCamera();
+}

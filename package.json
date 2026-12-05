@@ -1,7 +1,7 @@
 {
   "name": "printer-workstation",
   "productName": "Lab Manager",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "private": true,
   "type": "module",
   "main": "main.mjs",
@@ -11,7 +11,8 @@
     "sign:release": "node scripts/sign-release.mjs",
     "check": "node --check main.mjs && node --check preload.cjs && node --check backend/printer.mjs && node --check backend/camera.mjs && node --check backend/discovery.mjs && node --check backend/studio.mjs && node --check backend/studio-job.mjs && node --check backend/assistant-a2a.mjs && node --check backend/bambu-robot.mjs && node --check backend/workstation-assistant.mjs && node --check backend/print-risk.mjs && node --check backend/risk-coach.mjs && node --check backend/user-risk.mjs && node --check backend/member-profile.mjs && node --check backend/member-rating.mjs && node --check backend/sqlite-risk.mjs && node --check ui/app.mjs && node --check ui/scene-demo.mjs && node --check ui/printers.mjs && node --check ui/camera.mjs && node --check ui/user-risk.mjs && node --check ui/icons.mjs && node --check ui/assistant.mjs",
     "test": "node --test",
-    "check:vision": "python -m py_compile vision/identity_worker.py"
+    "check:vision": "python -m py_compile vision/identity_worker.py",
+    "dist:demo": "electron-builder --config electron-builder.demo.json --win --x64 --dir --publish never"
   },
   "devDependencies": {
     "electron": "44.9.1",
@@ -24,5 +25,8 @@
     "mqtt": "5.17.0",
     "unpdf": "2.2.3",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "tar": "8.1.3"
   }
 }

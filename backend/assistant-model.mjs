@@ -97,9 +97,13 @@ export function createAssistantModel(base, model, { apiKey, allowRemote = false 
     try {
       return await request(true, tools);
     } catch (error) {
-      // Some compatible gateways offer plain chat but reject streaming or native tools.
       if (error.status !== 400 && error.status !== 422) throw error;
-      return request(false, []);
+      // A streaming rejection does not mean the gateway lacks tools.
+      try { return await request(false, tools); }
+      catch (retryError) {
+        if (!tools.length || ![400, 422].includes(retryError.status)) throw retryError;
+        throw Object.assign(new Error('Model gateway rejected tool calls'), { code: 'tools-unavailable' });
+      }
     }
   };
 }

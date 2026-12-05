@@ -444,3 +444,6 @@ dialog::backdrop { background: #0008; }
   .version { display: none; }
   .dashboard, .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.fixture-edition .demo-fixture-tile { display: grid; place-items: center; flex: 1; min-height: 40px; color: #b7d2ff; background: #253349; font-weight: 650; }
+.fixture-edition .demo-portrait, .fixture-edition .demo-image, .fixture-edition .demo-visitor { background-image: none; }

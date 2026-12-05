@@ -31,6 +31,17 @@ test('Word and Excel attachments preserve Chinese text and blank spreadsheet col
   assert.equal((await readDocumentText(sheet, '.xlsx')).text, 'sheet1\n小云\t\t215');
 });
 
+test('candidate enrollment photos never enter the model payload', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'lab-local-photo-'));
+  const photo = join(folder, 'local.jpg');
+  t.after(async () => { await rm(photo, { force: true }); await rmdir(folder); });
+  await writeFile(photo, Buffer.from([255, 216, 255, 217]));
+  const files = createChatFiles({ encodeImage: () => assert.fail('Do not encode a local enrollment photo') });
+  const { attachments: [{ id }] } = await files.stage('chat', [photo]);
+  assert.deepEqual(await files.read('chat', [id], { keepImagesLocal: true }), { documents: [], images: [], localPhotoCount: 1 });
+  assert.deepEqual(await files.photoPaths('chat', [id]), [photo]);
+});
+
 test('a PDF attachment yields its embedded text', async () => {
   const listing = [
     '<< /Type /Catalog /Pages 2 0 R >>',

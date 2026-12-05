@@ -23,17 +23,35 @@ export const demoMembers = Object.entries(scenes).filter(([id]) => id !== 'empty
   organizationIds: ['astronomy-club'], completed: 0, failed: 0,
 }));
 
-export function mountSceneDemo(onChange, onHide, getMembers) {
+export function mountSceneDemo(onChange, onHide, getMembers, edition) {
+  const fixture = edition === 'demo';
+  const liveOnly = edition === 'release';
   const launcher = document.querySelector('#demo-launcher');
   const panel = document.querySelector('#demo-panel');
   const list = document.querySelector('#demo-scenes');
   const status = document.querySelector('#demo-status');
   const errorMessage = document.querySelector('#demo-error');
   const live = document.querySelector('#demo-live');
+  if (liveOnly || fixture) {
+    const label = fixture ? '演示场景与打印回放' : '打印机回放';
+    document.querySelector('#demo-title').textContent = label;
+    launcher.title = label;
+    launcher.setAttribute('aria-label', label);
+    list.hidden = liveOnly;
+    live.hidden = liveOnly || fixture;
+    if (fixture) {
+      document.body.classList.add('fixture-edition');
+      const hint = document.createElement('p');
+      hint.className = 'demo-feedback';
+      hint.textContent = '身份和打印画面为模拟数据，不连接实际设备。';
+      list.before(hint);
+    }
+  }
   let selected = null;
   let request = 0;
 
   function refreshScenes() {
+    if (liveOnly) return;
     const members = getMembers();
     const entries = [{ id: 'empty', name: scenes.empty.name },
       ...members.filter(({ id, avatar }) => scenes[id] || avatar), ...visitors, ...pairs];
@@ -57,6 +75,10 @@ export function mountSceneDemo(onChange, onHide, getMembers) {
           const tile = document.createElement('span');
           tile.className = scenes[frame] ? 'demo-image' : 'demo-visitor';
           tile.dataset.demoScene = frame;
+          if (fixture) {
+            tile.className = 'demo-fixture-tile';
+            tile.textContent = frame === 'empty' ? '空' : scenes[frame]?.name?.slice(0, 1) ?? '访';
+          }
           preview.append(tile);
         }
       }
@@ -75,8 +97,8 @@ export function mountSceneDemo(onChange, onHide, getMembers) {
     if (open) {
       refreshScenes();
       const choice = [...list.children].find((item) => item.dataset.scene === selected) ?? list.firstElementChild;
-      choice.focus({ preventScroll: true });
-      choice.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      (choice ?? panel.querySelector('header button')).focus({ preventScroll: true });
+      choice?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else {
       launcher.focus();
       onHide();
@@ -102,7 +124,7 @@ export function mountSceneDemo(onChange, onHide, getMembers) {
   async function scan(scene, frames) {
     const revision = ++request;
     selectScene(scene);
-    status.textContent = '正在检测人员并比对头像…';
+    status.textContent = fixture ? '正在切换模拟身份…' : '正在检测人员并比对头像…';
     onChange({ scene, stage: 'detecting', members: [] });
     const members = getMembers();
     try {
@@ -120,7 +142,7 @@ export function mountSceneDemo(onChange, onHide, getMembers) {
         multiple: `检测到 ${result.people} 人，匹配 ${result.members.length} 位成员`,
       };
       const duration = (result.elapsed / 1000).toFixed(2);
-      status.textContent = `${labels[result.state]} · 3 帧 · ${duration} 秒`;
+      status.textContent = fixture ? `模拟身份 · ${labels[result.state]}` : `${labels[result.state]} · 3 帧 · ${duration} 秒`;
       if (result.state === 'multiple' && result.members.length) status.textContent += ' · 请在右上角选择操作者';
       onChange({ scene, stage: result.state === 'single' ? 'matched' : result.state, members: result.members });
     } catch (error) {

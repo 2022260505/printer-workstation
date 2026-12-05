@@ -42,3 +42,23 @@ test('an authentication failure retains its error class and does not leak the re
     /鉴权失败/.test(modelFailureMessage(error)) && !error.message.includes('private'));
   assert.equal(count, 1);
 });
+
+test('a gateway that rejects streaming still receives the enrollment tool on retry', async (t) => {
+  const requests = [];
+  const call = { id: 'call-1', type: 'function', function: { name: 'collect_member_details', arguments: '{}' } };
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const data = JSON.parse(Buffer.concat(chunks));
+    requests.push(data);
+    if (data.stream) return response.writeHead(422).end();
+    response.end(JSON.stringify({ choices: [{ message: { tool_calls: [call] } }] }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const model = createAssistantModel(`http://127.0.0.1:${server.address().port}/v1`, 'test-model');
+  const tools = [{ type: 'function', function: { name: call.function.name, parameters: { type: 'object' } } }];
+  assert.deepEqual((await model([{ role: 'user', content: '把小林加入音乐协会' }], { tools })).calls, [call]);
+  assert.deepEqual(requests.map(({ stream, tools }) => [stream, tools[0].function.name]), [[true, call.function.name], [false, call.function.name]]);
+});

@@ -140,10 +140,12 @@ export function createChatFiles({ encodeImage, now = Date.now } = {}) {
       for (const file of selected) await bytesFor(file);
       return selected.map(({ path }) => path);
     },
-    async read(key, ids) {
+    async read(key, ids, { keepImagesLocal = false } = {}) {
       const documents = [];
       const images = [];
+      let localPhotoCount = 0;
       for (const file of select(key, ids)) {
+        if (file.mime && keepImagesLocal) { localPhotoCount++; continue; }
         const bytes = await bytesFor(file);
         if (file.mime) images.push({ name: file.name, url: await encodeImage(bytes, file.mime) });
         else {
@@ -151,7 +153,7 @@ export function createChatFiles({ encodeImage, now = Date.now } = {}) {
           catch (error) { throw new Error(`${file.name}：${error.message.includes('PDF') || error.message.includes('文档') || error.message.includes('文件') ? error.message : '无法提取文字，请检查文件格式。'}`); }
         }
       }
-      return { documents, images };
+      return { documents, images, ...(localPhotoCount && { localPhotoCount }) };
     },
   };
 }

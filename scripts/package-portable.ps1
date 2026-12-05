@@ -21,6 +21,7 @@ $version = (Get-Content -Raw -LiteralPath (Join-Path $project 'package.json') | 
 $output = Join-Path $project "dist/portable-$version"
 $archive = Join-Path $project "dist/Lab-Manager-Portable-$version-x64.zip"
 if (Test-Path -LiteralPath $archive) { throw "Archive already exists: $archive" }
+if (Test-Path -LiteralPath $output) { throw "Use a clean packaging directory: $output" }
 
 Push-Location -LiteralPath $project
 try {
@@ -62,6 +63,9 @@ foreach ($file in $modelFiles) {
 
 Set-Content -Encoding ascii -LiteralPath (Join-Path $resources 'portable.flag') -Value 'portable'
 Copy-Item -LiteralPath (Join-Path $project 'resources/PORTABLE-README.txt') -Destination $application
+foreach ($name in @('Data', 'Data-Win7')) {
+    if (Test-Path -LiteralPath (Join-Path $application $name)) { throw 'Runtime data must not be included in a portable package.' }
+}
 $stagedArchive = Join-Path $project "dist/Lab-Manager-Portable-$version-x64.partial.zip"
 & tar.exe -a -cf $stagedArchive -C $application .
 if ($LASTEXITCODE -ne 0) { throw 'Creating the portable ZIP failed.' }
